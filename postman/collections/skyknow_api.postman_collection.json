@@ -944,6 +944,7 @@
                   "    pm.expect(jsonData).to.be.an(\"array\");",
                   "    if (jsonData.length > 0) {",
                   "        const unit = jsonData[0];",
+                  "        pm.environment.set(\"root_org_unit_id\", unit.id);",
                   "        pm.expect(unit).to.have.property(\"id\");",
                   "        pm.expect(unit).to.have.property(\"name\");",
                   "        pm.expect(unit).to.have.property(\"slug\");",
@@ -1007,6 +1008,9 @@
                   "",
                   "pm.test(\"Response has auto-generated slug, path, and unit_type\", function () {",
                   "    const jsonData = pm.response.json();",
+                  "    if (jsonData.id) {",
+                  "        pm.environment.set(\"created_org_unit_id\", jsonData.id);",
+                  "    }",
                   "    pm.expect(jsonData).to.have.property(\"id\");",
                   "    pm.expect(jsonData.name).to.eql(\"Bole Branch\");",
                   "    pm.expect(jsonData.slug).to.eql(\"bole-branch\");",
@@ -1016,7 +1020,6 @@
                   "    pm.expect(jsonData.unit_type).to.have.property(\"level\");",
                   "    pm.expect(jsonData).to.have.property(\"created_at\");",
                   "    pm.expect(jsonData).to.have.property(\"updated_at\");",
-                  "    pm.environment.set(\"created_org_unit_id\", jsonData.id);",
                   "});"
                 ],
                 "type": "text/javascript"

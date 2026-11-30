@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class TenantLoginRequestBody(BaseModel):
@@ -100,6 +100,13 @@ class CreateOrganisationUnitRequest(BaseModel):
         description="Optional URL/path identifier. Defaults to slugified name if omitted.",
         examples=["retail_banking"],
     )
+
+    @field_validator("parent_id", mode="before")
+    @classmethod
+    def coerce_empty_parent_id(cls, v: Any) -> Any:
+        if v == "" or v is None:
+            return None
+        return v
 
 
 class UnitTypeSummaryResponse(BaseModel):
