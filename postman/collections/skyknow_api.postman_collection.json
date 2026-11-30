@@ -408,6 +408,70 @@
             "description": "Uploads a tenant brand logo file to disk and updates the tenant database record."
           },
           "response": []
+        },
+        {
+          "name": "04 List All Tenants",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response is an array containing provisioned tenant\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.be.an(\"array\");",
+                  "    pm.expect(jsonData.length).to.be.at.least(1);",
+                  "",
+                  "    const targetSubdomain = pm.environment.get(\"tenant_subdomain\");",
+                  "    const target = jsonData.find(t => t.subdomain === targetSubdomain);",
+                  "    pm.expect(target).to.not.be.undefined;",
+                  "    pm.expect(target.name).to.eql(pm.environment.get(\"tenant_name\"));",
+                  "    pm.expect(target.schema_name).to.eql(\"tenant_\" + targetSubdomain);",
+                  "    pm.expect(target.status).to.eql(\"active\");",
+                  "    pm.expect(target.id).to.be.a(\"string\");",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{platform_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/platform-admin/tenants",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "platform-admin",
+                "tenants"
+              ]
+            },
+            "description": "Retrieves all registered tenants in the platform for the superadmin dashboard."
+          },
+          "response": []
         }
       ]
     },
@@ -728,6 +792,422 @@
               ]
             },
             "description": "Revokes the tenant user's refresh token family."
+          },
+          "response": []
+        },
+        {
+          "name": "04 List Org Unit Types",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response is an array of unit types\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.be.an(\"array\");",
+                  "    if (jsonData.length > 0) {",
+                  "        pm.expect(jsonData[0]).to.have.property(\"id\");",
+                  "        pm.expect(jsonData[0]).to.have.property(\"name\");",
+                  "        pm.expect(jsonData[0]).to.have.property(\"level\");",
+                  "        pm.expect(jsonData[0]).to.have.property(\"capabilities\");",
+                  "        pm.environment.set(\"unit_type_id\", jsonData[0].id);",
+                  "    }",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Tenant-Subdomain",
+                "value": "{{tenant_subdomain}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tenant_access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/org-unit-types",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "org-unit-types"
+              ]
+            },
+            "description": "Lists all available organization unit types (e.g. Headquarters, Division, Branch) for the active tenant schema."
+          },
+          "response": []
+        },
+        {
+          "name": "05 Create Org Unit Type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test(\"Response contains created unit type\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property(\"id\");",
+                  "    pm.expect(jsonData.name).to.eql(\"Division\");",
+                  "    pm.expect(jsonData.level).to.eql(1);",
+                  "    pm.expect(jsonData).to.have.property(\"capabilities\");",
+                  "    pm.environment.set(\"created_unit_type_id\", jsonData.id);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tenant_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Tenant-Subdomain",
+                "value": "{{tenant_subdomain}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Division\",\n  \"level\": 1,\n  \"capabilities\": {\n    \"can_have_branches\": true\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/org-unit-types",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "org-unit-types"
+              ]
+            },
+            "description": "Creates a new organizational unit type in the active tenant schema."
+          },
+          "response": []
+        },
+        {
+          "name": "06 List Organisation Units",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response is an array of organisation units with nested unit_type\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.be.an(\"array\");",
+                  "    if (jsonData.length > 0) {",
+                  "        const unit = jsonData[0];",
+                  "        pm.environment.set(\"root_org_unit_id\", unit.id);",
+                  "        pm.expect(unit).to.have.property(\"id\");",
+                  "        pm.expect(unit).to.have.property(\"name\");",
+                  "        pm.expect(unit).to.have.property(\"slug\");",
+                  "        pm.expect(unit).to.have.property(\"path\");",
+                  "        pm.expect(unit).to.have.property(\"parent_id\");",
+                  "        pm.expect(unit).to.have.property(\"unit_type\");",
+                  "        pm.expect(unit.unit_type).to.have.property(\"id\");",
+                  "        pm.expect(unit.unit_type).to.have.property(\"name\");",
+                  "        pm.expect(unit.unit_type).to.have.property(\"level\");",
+                  "    }",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tenant_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Tenant-Subdomain",
+                "value": "{{tenant_subdomain}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/org-units",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "org-units"
+              ]
+            },
+            "description": "Lists all organisation units with their nested unit type details for the active tenant schema."
+          },
+          "response": []
+        },
+        {
+          "name": "07 Create Organisation Unit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test(\"Response has auto-generated slug, path, and unit_type\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    if (jsonData.id) {",
+                  "        pm.environment.set(\"created_org_unit_id\", jsonData.id);",
+                  "    }",
+                  "    pm.expect(jsonData).to.have.property(\"id\");",
+                  "    pm.expect(jsonData.name).to.eql(\"Bole Branch\");",
+                  "    pm.expect(jsonData.slug).to.eql(\"bole-branch\");",
+                  "    pm.expect(jsonData.path).to.include(\"bole-branch\");",
+                  "    pm.expect(jsonData).to.have.property(\"unit_type\");",
+                  "    pm.expect(jsonData.unit_type).to.have.property(\"name\");",
+                  "    pm.expect(jsonData.unit_type).to.have.property(\"level\");",
+                  "    pm.expect(jsonData).to.have.property(\"created_at\");",
+                  "    pm.expect(jsonData).to.have.property(\"updated_at\");",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tenant_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Tenant-Subdomain",
+                "value": "{{tenant_subdomain}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Bole Branch\",\n  \"unit_type_id\": \"{{created_unit_type_id}}\",\n  \"parent_id\": \"{{root_org_unit_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/org-units",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "org-units"
+              ]
+            },
+            "description": "Creates a new organisation unit with auto-generated slug and hierarchical path."
+          },
+          "response": []
+        },
+        {
+          "name": "08 Update Organisation Unit Type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response reflects updated unit type fields while preserving unchanged fields\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property(\"id\");",
+                  "    pm.expect(jsonData.name).to.eql(\"Regional Division\");",
+                  "    pm.expect(jsonData.level).to.eql(1);",
+                  "    pm.expect(jsonData).to.have.property(\"capabilities\");",
+                  "    pm.expect(jsonData.capabilities).to.have.property(\"can_have_branches\");",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tenant_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Tenant-Subdomain",
+                "value": "{{tenant_subdomain}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Regional Division\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/org-unit-types/{{created_unit_type_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "org-unit-types",
+                "{{created_unit_type_id}}"
+              ]
+            },
+            "description": "Partially updates an existing unit type in the active tenant schema. Changed fields are updated while omitted fields remain unchanged."
+          },
+          "response": []
+        },
+        {
+          "name": "09 Delete Organisation Unit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Response confirms deletion of organisation unit and attached unit type\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property(\"id\");",
+                  "    pm.expect(jsonData.id).to.eql(pm.environment.get(\"created_org_unit_id\"));",
+                  "    pm.expect(jsonData).to.have.property(\"deleted_unit_type_id\");",
+                  "    pm.expect(jsonData).to.have.property(\"message\");",
+                  "    pm.expect(jsonData.message).to.include(\"successfully deleted\");",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tenant_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Tenant-Subdomain",
+                "value": "{{tenant_subdomain}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/org-units/{{created_org_unit_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "org-units",
+                "{{created_org_unit_id}}"
+              ]
+            },
+            "description": "Deletes an organisation unit and its attached unit type from the active tenant schema."
           },
           "response": []
         }

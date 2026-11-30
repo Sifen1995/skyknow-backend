@@ -3,7 +3,13 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from app.modules.identity.domain.models import User, UserIdentity
+from app.modules.identity.domain.models import (
+    AuditLog,
+    OrganisationUnit,
+    UnitType,
+    User,
+    UserIdentity,
+)
 
 
 @dataclass(frozen=True)
@@ -102,4 +108,72 @@ class TenantRoleRepository(Protocol):
 
     async def get_all(self, *, subdomain: str) -> list[RoleRecord]:
         """Fetch all roles for a tenant, caching them in Redis."""
+        ...
+
+
+class OrganisationUnitRepository(Protocol):
+    """Port for organisation unit and unit type querying/persistence."""
+
+    async def get_by_id(self, unit_id: UUID) -> OrganisationUnit | None:
+        """Fetch an organisation unit by its UUID."""
+        ...
+
+    async def get_by_path(self, path: str) -> OrganisationUnit | None:
+        """Fetch an organisation unit by its ltree path."""
+        ...
+
+    async def get_unit_type_by_id(self, unit_type_id: UUID) -> UnitType | None:
+        """Fetch a unit type by its UUID."""
+        ...
+
+    async def get_unit_type_by_name(self, name: str) -> UnitType | None:
+        """Fetch a unit type by its unique name."""
+        ...
+
+    async def list_unit_types(self) -> list[UnitType]:
+        """Fetch all unit types in the tenant schema."""
+        ...
+
+    async def create_unit_type(self, unit_type: UnitType) -> UnitType:
+        """Persist a new unit type."""
+        ...
+
+    async def update_unit_type(self, unit_type: UnitType) -> UnitType:
+        """Update an existing unit type."""
+        ...
+
+    async def create(self, unit: OrganisationUnit) -> OrganisationUnit:
+        """Persist a new organisation unit."""
+        ...
+
+    async def list_all(self) -> list[OrganisationUnit]:
+        """Fetch all organisation units in the tenant schema."""
+        ...
+
+    async def has_children(self, unit_id: UUID) -> bool:
+        """Check if an organisation unit has subordinate child units."""
+        ...
+
+    async def has_users(self, unit_id: UUID) -> bool:
+        """Check if any users are assigned to this organisation unit."""
+        ...
+
+    async def count_units_with_unit_type(self, unit_type_id: UUID) -> int:
+        """Count how many organisation units reference a specific unit type."""
+        ...
+
+    async def delete_unit(self, unit: OrganisationUnit) -> None:
+        """Delete an organisation unit from the tenant schema."""
+        ...
+
+    async def delete_unit_type(self, unit_type: UnitType) -> None:
+        """Delete a unit type from the tenant schema."""
+        ...
+
+
+class AuditLogRepository(Protocol):
+    """Port for persisting tenant audit logs."""
+
+    async def log(self, entry: AuditLog) -> AuditLog:
+        """Persist an audit log entry."""
         ...

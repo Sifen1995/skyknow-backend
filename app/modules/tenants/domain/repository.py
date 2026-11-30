@@ -44,6 +44,10 @@ class TenantRepository(Protocol):
         """Delete tenant record from public schema."""
         ...
 
+    async def list_all(self) -> list[Tenant]:
+        """Fetch all tenants from public schema ordered by created_at descending."""
+        ...
+
 
 class TenantSchemaProvisioner(Protocol):
     async def provision_schema(

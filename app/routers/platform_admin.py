@@ -10,6 +10,7 @@ from app.composition.platform_admin import (
 )
 from app.composition.tenants import (
     get_delete_tenant_use_case,
+    get_list_tenants_use_case,
     get_provision_tenant_use_case,
     get_upload_tenant_logo_use_case,
 )
@@ -26,12 +27,14 @@ from app.modules.platform_admin.interface.schemas import (
 )
 from app.modules.tenants.application.delete_tenant import DeleteTenant
 from app.modules.tenants.application.dtos import ProvisionTenantInput
+from app.modules.tenants.application.list_tenants import ListTenants
 from app.modules.tenants.application.provision_tenant import ProvisionTenant
 from app.modules.tenants.application.upload_tenant_logo import UploadTenantLogo
 from app.modules.tenants.interface.schemas import (
     DeleteTenantResponse,
     ProvisionTenantForm,
     ProvisionTenantResponse,
+    TenantResponse,
     UploadTenantLogoResponse,
 )
 from app.routers.security import (
@@ -185,6 +188,31 @@ async def provision_tenant(
             result = dataclasses.replace(result, logo_url=logo_url)
 
     return ProvisionTenantResponse.model_validate(result)
+
+
+@router.get(
+    "/tenants",
+    response_model=list[TenantResponse],
+    summary="List all tenants",
+    description=(
+        "Returns a list of all provisioned tenants in the platform, "
+        "ordered by creation date descending."
+    ),
+    dependencies=[
+        Depends(require_trusted_origin),
+        Depends(require_authenticated_platform_admin),
+    ],
+    responses={
+        200: {"description": "List of tenants retrieved successfully."},
+        401: {"description": "Authentication required."},
+        403: {"description": "Untrusted request origin."},
+    },
+)
+async def list_tenants(
+    use_case: Annotated[ListTenants, Depends(get_list_tenants_use_case)],
+) -> list[TenantResponse]:
+    tenants = await use_case.execute()
+    return [TenantResponse.model_validate(t) for t in tenants]
 
 
 @router.post(

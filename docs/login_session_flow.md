@@ -10,7 +10,7 @@ The identity module issues short-lived JWT access tokens and opaque refresh toke
 - `app/modules/identity/application/functionality_usecases/authenticate_access_token.py` validates access JWTs and checks that the account is active.
 - `app/modules/identity/domain/refresh_token_repository.py` defines refresh-token persistence operations.
 - `app/modules/identity/infrastructure/sqlalchemy_refresh_token_repository.py` persists token digests and revocation state.
-- `migrations/versions/0004_identity_refresh_tokens.py` creates the refresh-token table.
+- `migrations/global_migrations/versions/0001_platform_admins.py` creates the refresh-token tables.
 
 ## Login
 

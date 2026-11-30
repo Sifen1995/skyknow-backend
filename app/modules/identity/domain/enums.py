@@ -25,3 +25,19 @@ class IdPType(StrEnum):
     OIDC = "oidc"
     SAML = "saml"
     LDAP = "ldap"
+
+
+class AuditAction(StrEnum):
+    CREATE = "CREATE"
+    UPDATE = "UPDATE"
+    DELETE = "DELETE"
+    LOGIN = "LOGIN"
+    LOGOUT = "LOGOUT"
+
+
+class AuditTargetType(StrEnum):
+    ORGANISATION_UNIT = "ORGANISATION_UNIT"
+    USER = "USER"
+    ROLE = "ROLE"
+    IDENTITY_PROVIDER = "IDENTITY_PROVIDER"
+    UNIT_TYPE = "UNIT_TYPE"

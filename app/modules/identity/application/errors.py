@@ -39,3 +39,63 @@ class TenantAdminAccessDeniedError(TenantAuthError):
 class TenantRefreshTokenInvalidError(TenantAuthError):
     status_code = 401
     code = "refresh_token_invalid"
+
+
+class OrganisationUnitError(ApplicationError):
+    status_code = 400
+    code = "organisation_unit_error"
+
+
+class InvalidOrganisationUnitDataError(OrganisationUnitError):
+    status_code = 422
+    code = "invalid_organisation_unit_data"
+
+
+class UnitTypeNotFoundError(OrganisationUnitError):
+    status_code = 404
+    code = "unit_type_not_found"
+
+
+class UnitTypeAlreadyExistsError(OrganisationUnitError):
+    status_code = 409
+    code = "unit_type_already_exists"
+
+
+class InvalidUnitTypeDataError(OrganisationUnitError):
+    status_code = 422
+    code = "invalid_unit_type_data"
+
+
+class ParentOrganisationUnitNotFoundError(OrganisationUnitError):
+    status_code = 404
+    code = "parent_organisation_unit_not_found"
+
+
+class OrganisationUnitNotFoundError(OrganisationUnitError):
+    status_code = 404
+    code = "organisation_unit_not_found"
+
+
+class OrganisationUnitAlreadyExistsError(OrganisationUnitError):
+    status_code = 409
+    code = "organisation_unit_already_exists"
+
+
+class OrganisationUnitHasChildrenError(OrganisationUnitError):
+    status_code = 409
+    code = "organisation_unit_has_children"
+
+
+class OrganisationUnitHasUsersError(OrganisationUnitError):
+    status_code = 409
+    code = "organisation_unit_has_users"
+
+
+class UnitTypeInUseError(OrganisationUnitError):
+    status_code = 409
+    code = "unit_type_in_use"
+
+
+class InvalidHierarchyLevelError(OrganisationUnitError):
+    status_code = 422
+    code = "invalid_hierarchy_level"

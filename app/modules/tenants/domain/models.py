@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime
 
@@ -40,3 +41,8 @@ class Tenant(GlobalBase):
         onupdate=func.now(),
         nullable=False,
     )
+
+    @property
+    def schema_name(self) -> str:
+        clean = re.sub(r"[^a-z0-9]", "_", self.subdomain.lower()).strip("_")
+        return f"tenant_{clean}"
