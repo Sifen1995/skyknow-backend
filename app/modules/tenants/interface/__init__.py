@@ -3,6 +3,7 @@ from app.modules.tenants.interface.schemas import (
     ProvisionTenantForm,
     ProvisionTenantResponse,
     TenantBrandingResponse,
+    TenantResponse,
     UploadTenantLogoResponse,
 )
 
@@ -11,5 +12,6 @@ __all__ = [
     "ProvisionTenantForm",
     "ProvisionTenantResponse",
     "TenantBrandingResponse",
+    "TenantResponse",
     "UploadTenantLogoResponse",
 ]

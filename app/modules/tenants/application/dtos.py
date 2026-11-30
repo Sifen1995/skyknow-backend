@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 
@@ -37,3 +38,18 @@ class TenantBrandingResult:
     custom_domain: str | None
     primary_color: str | None
     logo_url: str | None
+
+
+@dataclass(frozen=True)
+class TenantDetailDTO:
+    id: UUID
+    name: str
+    subdomain: str
+    schema_name: str
+    custom_domain: str | None
+    hosting_mode: str
+    primary_color: str | None
+    logo_url: str | None
+    status: str
+    created_at: datetime
+    updated_at: datetime

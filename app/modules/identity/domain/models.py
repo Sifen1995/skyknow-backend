@@ -5,9 +5,137 @@ from typing import Any
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import UserDefinedType
 
 from app.core.base import TenantBase
-from app.modules.identity.domain.enums import IdPType, RoleScope, SystemRole, UserStatus
+from app.modules.identity.domain.enums import (
+    IdPType,
+    RoleScope,
+    SystemRole,
+    UserStatus,
+)
+
+
+class LTREE(UserDefinedType[str]):
+    """PostgreSQL LTREE data type."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw: Any) -> str:
+        return "LTREE"
+
+    def bind_processor(self, dialect: Any) -> Any:
+        def process(value: Any) -> str | None:
+            if value is None:
+                return None
+            return str(value)
+
+        return process
+
+    def result_processor(self, dialect: Any, coltype: Any) -> Any:
+        def process(value: Any) -> str | None:
+            if value is None:
+                return None
+            return str(value)
+
+        return process
+
+
+class UnitType(TenantBase):
+    """Hierarchy level / unit type definition (e.g. Headquarters, Division, Branch)."""
+
+    __tablename__ = "unit_types"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
+    )
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    level: Mapped[int] = mapped_column(Integer, nullable=False)
+    capabilities: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, server_default="{}", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    organisation_units: Mapped[list["OrganisationUnit"]] = relationship(
+        "OrganisationUnit", back_populates="unit_type"
+    )
+
+
+class OrganisationUnit(TenantBase):
+    """Hierarchical organization unit within a tenant schema."""
+
+    __tablename__ = "organisation_units"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
+    )
+    unit_type_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("unit_types.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organisation_units.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    path: Mapped[str] = mapped_column(LTREE, unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    unit_type: Mapped[UnitType] = relationship(
+        "UnitType", back_populates="organisation_units"
+    )
+    parent: Mapped["OrganisationUnit | None"] = relationship(
+        "OrganisationUnit", remote_side=[id], back_populates="children"
+    )
+    children: Mapped[list["OrganisationUnit"]] = relationship(
+        "OrganisationUnit", back_populates="parent"
+    )
+    users: Mapped[list["User"]] = relationship(
+        "User", back_populates="organisation_unit"
+    )
+
+
+class AuditLog(TenantBase):
+    """Audit log entry for tenant admin and system activities."""
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
+    )
+    tenant_admin_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    action: Mapped[str] = mapped_column(String(100), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    target_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    audit_metadata: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", JSONB, server_default="{}", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class Role(TenantBase):
@@ -16,7 +144,9 @@ class Role(TenantBase):
     __tablename__ = "roles"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
     )
     name: Mapped[SystemRole] = mapped_column(String(50), nullable=False)
     scope: Mapped[RoleScope] = mapped_column(
@@ -36,7 +166,9 @@ class IdentityProvider(TenantBase):
     __tablename__ = "identity_providers"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
     )
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
     type: Mapped[IdPType] = mapped_column(String(50), nullable=False)
@@ -62,13 +194,19 @@ class User(TenantBase):
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
     )
     organisation_unit_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        UUID(as_uuid=True),
+        ForeignKey("organisation_units.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     role_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("roles.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True),
+        ForeignKey("roles.id", ondelete="SET NULL"),
+        nullable=True,
     )
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
@@ -88,6 +226,9 @@ class User(TenantBase):
         nullable=False,
     )
 
+    organisation_unit: Mapped[OrganisationUnit | None] = relationship(
+        "OrganisationUnit", back_populates="users"
+    )
     role: Mapped[Role | None] = relationship(
         "Role", back_populates="users", lazy="joined"
     )
@@ -95,7 +236,9 @@ class User(TenantBase):
         "UserIdentity", back_populates="user", cascade="all, delete-orphan"
     )
     refresh_tokens: Mapped[list["TenantRefreshToken"]] = relationship(
-        "TenantRefreshToken", back_populates="user", cascade="all, delete-orphan"
+        "TenantRefreshToken",
+        back_populates="user",
+        cascade="all, delete-orphan",
     )
 
 
@@ -105,10 +248,14 @@ class UserIdentity(TenantBase):
     __tablename__ = "user_identities"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
     )
     identity_provider_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -136,7 +283,9 @@ class TenantRefreshToken(TenantBase):
 
     family_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
     )
     current_generation: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     secret_hash: Mapped[str] = mapped_column(String(64), nullable=False)

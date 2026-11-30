@@ -1,4 +1,4 @@
-.PHONY: help dev down build logs migrate seed seed-super-super-admin test test-newman test-api lint clean
+.PHONY: help dev down build logs migrate migrate-tenants migration seed seed-super-super-admin test test-newman test-api lint clean
 
 # Default target when you just run 'make'
 help:
@@ -8,7 +8,8 @@ help:
 	@echo "  make down         - Stop and remove Docker Compose containers"
 	@echo "  make build        - Rebuild all Docker containers"
 	@echo "  make logs         - Tail Docker container logs"
-	@echo "  make migrate      - Run database migrations via Alembic"
+	@echo "  make migrate      - Run global Alembic and tenant schema migrations"
+	@echo "  make migrate-tenants - Run tenant schema migrations on existing tenants"
 	@echo "  make migration    - Create a new Alembic migration (usage: make migration msg='description')"
 	@echo "  make seed         - Seed users (SEED_USER_PASSWORD must be 8+ characters)"
 	@echo "  make seed-super-super-admin - Seed the configured platform super-super admin"
@@ -35,6 +36,10 @@ logs:
 # --- Database & Migrations ---
 migrate:
 	docker compose exec api alembic upgrade head
+	docker compose exec api python -m migrations.tenant_migrations.runner
+
+migrate-tenants:
+	docker compose exec api python -m migrations.tenant_migrations.runner
 
 migration:
 	@read -p "Enter migration description: " desc; \

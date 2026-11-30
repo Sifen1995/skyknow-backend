@@ -1,17 +1,25 @@
 from app.modules.identity.domain.enums import (
+    AuditAction,
+    AuditTargetType,
     IdPType,
     RoleScope,
     SystemRole,
     UserStatus,
 )
 from app.modules.identity.domain.models import (
+    LTREE,
+    AuditLog,
     IdentityProvider,
+    OrganisationUnit,
     Role,
     TenantRefreshToken,
+    UnitType,
     User,
     UserIdentity,
 )
 from app.modules.identity.domain.repository import (
+    AuditLogRepository,
+    OrganisationUnitRepository,
     RoleRecord,
     TenantIdentityRepository,
     TenantRefreshTokenRecord,
@@ -21,8 +29,15 @@ from app.modules.identity.domain.repository import (
 )
 
 __all__ = [
+    "LTREE",
+    "AuditAction",
+    "AuditLog",
+    "AuditLogRepository",
+    "AuditTargetType",
     "IdPType",
     "IdentityProvider",
+    "OrganisationUnit",
+    "OrganisationUnitRepository",
     "Role",
     "RoleRecord",
     "RoleScope",
@@ -33,6 +48,7 @@ __all__ = [
     "TenantRefreshTokenRepository",
     "TenantRoleRepository",
     "TenantUserRepository",
+    "UnitType",
     "User",
     "UserIdentity",
     "UserStatus",

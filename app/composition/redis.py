@@ -1,14 +1,8 @@
 from redis.asyncio import Redis
 
-from app.config import settings
-from app.core.redis import create_redis_client
-
-redis_client = create_redis_client(settings.REDIS_URL)
+from app.core.redis import get_redis as core_get_redis
 
 
-async def get_redis() -> Redis:
-    return redis_client
-
-
-async def close_redis() -> None:
-    await redis_client.aclose()
+def get_redis() -> Redis:
+    """FastAPI dependency injection provider for the initialized Redis client."""
+    return core_get_redis()

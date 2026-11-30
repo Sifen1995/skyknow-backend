@@ -9,6 +9,7 @@ from app.composition.redis import get_redis
 from app.config import settings
 from app.modules.tenants.application.delete_tenant import DeleteTenant
 from app.modules.tenants.application.get_tenant_branding import GetTenantBranding
+from app.modules.tenants.application.list_tenants import ListTenants
 from app.modules.tenants.application.provision_tenant import ProvisionTenant
 from app.modules.tenants.application.upload_tenant_logo import UploadTenantLogo
 from app.modules.tenants.infrastructure.schema_provisioner import (
@@ -58,4 +59,12 @@ def get_delete_tenant_use_case(
         schema_provisioner=PostgresTenantSchemaProvisioner(session),
         assets_storage_dir=settings.ASSETS_STORAGE_DIR,
         cache_cleaner=RedisTenantCacheCleaner(redis),
+    )
+
+
+def get_list_tenants_use_case(
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> ListTenants:
+    return ListTenants(
+        tenant_repository=SqlAlchemyTenantRepository(session),
     )

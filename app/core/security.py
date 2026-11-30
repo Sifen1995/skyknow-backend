@@ -2,7 +2,6 @@ from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import bcrypt
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -17,10 +16,12 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, password_hash: str) -> bool:
     if password_hash.startswith(("$2a$", "$2b$", "$2y$")):
         try:
+            import bcrypt
+
             return bcrypt.checkpw(
                 password.encode("utf-8"), password_hash.encode("utf-8")
             )
-        except (TypeError, ValueError):
+        except (ImportError, TypeError, ValueError):
             return False
 
     try:

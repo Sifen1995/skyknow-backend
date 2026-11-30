@@ -116,3 +116,10 @@ class SqlAlchemyTenantRepository(TenantRepository):
         await self._session.delete(tenant)
         await self._session.flush()
         return True
+
+    async def list_all(self) -> list[Tenant]:
+        await self._ensure_table_exists()
+        result = await self._session.execute(
+            select(Tenant).order_by(Tenant.created_at.desc())
+        )
+        return list(result.scalars().all())

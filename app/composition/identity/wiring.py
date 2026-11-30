@@ -9,13 +9,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.composition.database import get_db
 from app.composition.redis import get_redis
 from app.config import settings
+from app.modules.identity.application.create_organisation_unit import (
+    CreateOrganisationUnit,
+)
+from app.modules.identity.application.create_unit_type import CreateUnitType
+from app.modules.identity.application.delete_organisation_unit import (
+    DeleteOrganisationUnit,
+)
 from app.modules.identity.application.errors import (
     TenantInactiveError,
     TenantNotFoundError,
 )
+from app.modules.identity.application.list_organisation_units import (
+    ListOrganisationUnits,
+)
+from app.modules.identity.application.list_unit_types import ListUnitTypes
 from app.modules.identity.application.logout import TenantLogout
 from app.modules.identity.application.refresh_token import TenantRefreshTokenUseCase
 from app.modules.identity.application.tenant_admin_login import TenantLogin
+from app.modules.identity.application.update_unit_type import UpdateUnitType
+from app.modules.identity.infrastructure.tenant_organisation_unit_sql import (
+    SqlAlchemyTenantAuditLogRepository,
+    SqlAlchemyTenantOrganisationUnitRepository,
+)
 from app.modules.identity.infrastructure.tenant_refresh_sql import (
     SqlAlchemyTenantRefreshTokenRepository,
 )
@@ -151,4 +167,56 @@ def get_tenant_logout_use_case(
 ) -> TenantLogout:
     return TenantLogout(
         refresh_token_repository=SqlAlchemyTenantRefreshTokenRepository(ctx.session),
+    )
+
+
+def get_create_organisation_unit_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> CreateOrganisationUnit:
+    return CreateOrganisationUnit(
+        unit_repository=SqlAlchemyTenantOrganisationUnitRepository(ctx.session),
+        audit_repository=SqlAlchemyTenantAuditLogRepository(ctx.session),
+    )
+
+
+def get_delete_organisation_unit_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> DeleteOrganisationUnit:
+    return DeleteOrganisationUnit(
+        unit_repository=SqlAlchemyTenantOrganisationUnitRepository(ctx.session),
+        audit_repository=SqlAlchemyTenantAuditLogRepository(ctx.session),
+    )
+
+
+def get_list_unit_types_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> ListUnitTypes:
+    return ListUnitTypes(
+        unit_repository=SqlAlchemyTenantOrganisationUnitRepository(ctx.session),
+    )
+
+
+def get_create_unit_type_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> CreateUnitType:
+    return CreateUnitType(
+        unit_repository=SqlAlchemyTenantOrganisationUnitRepository(ctx.session),
+        audit_repository=SqlAlchemyTenantAuditLogRepository(ctx.session),
+    )
+
+
+def get_update_unit_type_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> UpdateUnitType:
+    return UpdateUnitType(
+        unit_repository=SqlAlchemyTenantOrganisationUnitRepository(ctx.session),
+        audit_repository=SqlAlchemyTenantAuditLogRepository(ctx.session),
+    )
+
+
+def get_list_organisation_units_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> ListOrganisationUnits:
+    return ListOrganisationUnits(
+        unit_repository=SqlAlchemyTenantOrganisationUnitRepository(ctx.session),
     )

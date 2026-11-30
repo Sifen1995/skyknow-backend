@@ -159,4 +159,28 @@ def get_tenant_schema_ddl() -> str:
     INSERT INTO schema_versions (version, description)
     VALUES ('0001_initial_schema', 'Initial tenant schema tables, indexes, and constraints')
     ON CONFLICT (version) DO NOTHING;
+
+    -- 11. AUDIT LOGS
+    CREATE TABLE IF NOT EXISTS audit_logs (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_admin_id UUID NOT NULL,
+        action VARCHAR(100) NOT NULL,
+        target_type VARCHAR(100) NOT NULL,
+        target_id UUID,
+        metadata JSONB DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS ix_audit_logs_tenant_admin_id ON audit_logs (tenant_admin_id);
+    CREATE INDEX IF NOT EXISTS ix_audit_logs_action ON audit_logs (action);
+    CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs (created_at DESC);
+
+    -- 12. MIGRATION HISTORY
+    CREATE TABLE IF NOT EXISTS migration_history (
+        version VARCHAR(100) PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    INSERT INTO migration_history (version)
+    VALUES ('001_create_audit_logs')
+    ON CONFLICT (version) DO NOTHING;
     """
