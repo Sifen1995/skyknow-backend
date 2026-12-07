@@ -18,7 +18,14 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.execute(
-        "ALTER TABLE public.tenants ADD COLUMN IF NOT EXISTS secondary_color VARCHAR(32);"
+        """
+        DO $$ BEGIN
+            ALTER TABLE public.tenants
+                ADD COLUMN IF NOT EXISTS secondary_color VARCHAR(32);
+        EXCEPTION
+            WHEN undefined_table THEN null;
+        END $$;
+        """
     )
 
 

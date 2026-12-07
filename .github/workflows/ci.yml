@@ -69,7 +69,7 @@ jobs:
 
       - name: Collect Container Logs on Failure
         if: failure()
-        run: docker compose logs api --tail 100
+        run: docker compose logs db-migrate api --tail 100
 
       - name: Stop Docker Services
         if: always()
