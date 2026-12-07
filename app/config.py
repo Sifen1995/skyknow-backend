@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     SECRET_KEY: SecretStr
     IDP_ENCRYPTION_KEY: SecretStr | None = None
     OIDC_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/oidc/callback"
-    FRONTEND_URL: str
+    FRONTEND_URL: str = "http://localhost:7000"
     ALGORITHM: str = "HS256"
 
     # Database
