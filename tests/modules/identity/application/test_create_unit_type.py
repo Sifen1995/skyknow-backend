@@ -4,9 +4,9 @@ from uuid import uuid4
 
 import pytest
 
-from app.modules.identity.application.create_unit_type import CreateUnitType
 from app.modules.identity.application.dtos import CreateUnitTypeInput, UnitTypeDTO
 from app.modules.identity.application.errors import UnitTypeAlreadyExistsError
+from app.modules.identity.application.unit_types import CreateUnitType
 from app.modules.identity.domain.enums import AuditAction, AuditTargetType
 from app.modules.identity.domain.models import AuditLog, UnitType
 from app.modules.identity.domain.repository import (

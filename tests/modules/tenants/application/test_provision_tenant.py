@@ -3,6 +3,10 @@ from uuid import UUID
 
 import pytest
 
+from app.modules.tenants.application.branding import (
+    GetTenantBranding,
+    UploadTenantLogo,
+)
 from app.modules.tenants.application.dtos import ProvisionTenantInput
 from app.modules.tenants.application.errors import (
     CustomDomainAlreadyExistsError,
@@ -11,9 +15,7 @@ from app.modules.tenants.application.errors import (
     SubdomainAlreadyExistsError,
     TenantNotFoundError,
 )
-from app.modules.tenants.application.get_tenant_branding import GetTenantBranding
-from app.modules.tenants.application.provision_tenant import ProvisionTenant
-from app.modules.tenants.application.upload_tenant_logo import UploadTenantLogo
+from app.modules.tenants.application.tenants import ProvisionTenant
 from app.modules.tenants.domain.models import Tenant
 
 
@@ -45,6 +47,22 @@ class InMemoryTenantRepository:
         tenant.logo_url = logo_url
         return tenant
 
+    async def update_tenant_branding(
+        self,
+        *,
+        subdomain: str,
+        primary_color: str | None = None,
+        secondary_color: str | None = None,
+    ) -> Tenant | None:
+        tenant = self.tenants_by_subdomain.get(subdomain)
+        if tenant is None:
+            return None
+        if primary_color is not None:
+            tenant.primary_color = primary_color
+        if secondary_color is not None:
+            tenant.secondary_color = secondary_color
+        return tenant
+
     async def create_tenant(
         self,
         *,
@@ -53,6 +71,7 @@ class InMemoryTenantRepository:
         custom_domain: str | None = None,
         hosting_mode: str = "shared",
         primary_color: str | None = None,
+        secondary_color: str | None = None,
         logo_url: str | None = None,
     ) -> Tenant:
         tenant = Tenant(
@@ -62,6 +81,7 @@ class InMemoryTenantRepository:
             custom_domain=custom_domain,
             hosting_mode=hosting_mode,
             primary_color=primary_color,
+            secondary_color=secondary_color,
             logo_url=logo_url,
             status="active",
         )
@@ -329,3 +349,43 @@ async def test_upload_tenant_logo_rejects_oversized_file(
             content_type="image/png",
             filename="huge.png",
         )
+
+
+@pytest.mark.asyncio
+async def test_provision_tenant_with_secondary_color_success() -> None:
+    repo = InMemoryTenantRepository()
+    provisioner = InMemorySchemaProvisioner()
+    use_case = ProvisionTenant(repo, provisioner)
+
+    dto = ProvisionTenantInput(
+        subdomain="cbe",
+        admin_email="admin@cbe.et",
+        admin_name="Admin",
+        primary_color="#1E40AF",
+        secondary_color="#F59E0B",
+    )
+    result = await use_case.execute(dto)
+
+    assert result.primary_color == "#1E40AF"
+    assert result.secondary_color == "#F59E0B"
+    tenant = await repo.get_by_subdomain("cbe")
+    assert tenant is not None
+    assert tenant.secondary_color == "#F59E0B"
+
+
+@pytest.mark.asyncio
+async def test_provision_tenant_rejects_invalid_secondary_color() -> None:
+    repo = InMemoryTenantRepository()
+    provisioner = InMemorySchemaProvisioner()
+    use_case = ProvisionTenant(repo, provisioner)
+
+    dto = ProvisionTenantInput(
+        subdomain="cbe",
+        admin_email="admin@cbe.et",
+        admin_name="Admin",
+        secondary_color="invalid-color",
+    )
+    with pytest.raises(
+        InvalidTenantInputError, match="Secondary color 'invalid-color' is invalid"
+    ):
+        await use_case.execute(dto)

@@ -4,11 +4,11 @@ from uuid import uuid4
 
 import pytest
 
-from app.modules.tenants.application.delete_tenant import DeleteTenant
 from app.modules.tenants.application.errors import (
     InvalidSubdomainError,
     TenantNotFoundError,
 )
+from app.modules.tenants.application.tenants import DeleteTenant
 from app.modules.tenants.domain.models import Tenant
 
 

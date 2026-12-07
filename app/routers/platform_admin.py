@@ -14,9 +14,11 @@ from app.composition.tenants import (
     get_provision_tenant_use_case,
     get_upload_tenant_logo_use_case,
 )
-from app.modules.platform_admin.application.login import Login
-from app.modules.platform_admin.application.logout import Logout
-from app.modules.platform_admin.application.refresh import RefreshTokenUseCase
+from app.modules.platform_admin.application.auth import (
+    Login,
+    Logout,
+    RefreshTokenUseCase,
+)
 from app.modules.platform_admin.interface.schemas import (
     LogoutRequest,
     RefreshRequest,
@@ -25,11 +27,13 @@ from app.modules.platform_admin.interface.schemas import (
     SuperUserRequest,
     SuperUserResponse,
 )
-from app.modules.tenants.application.delete_tenant import DeleteTenant
+from app.modules.tenants.application.branding import UploadTenantLogo
 from app.modules.tenants.application.dtos import ProvisionTenantInput
-from app.modules.tenants.application.list_tenants import ListTenants
-from app.modules.tenants.application.provision_tenant import ProvisionTenant
-from app.modules.tenants.application.upload_tenant_logo import UploadTenantLogo
+from app.modules.tenants.application.tenants import (
+    DeleteTenant,
+    ListTenants,
+    ProvisionTenant,
+)
 from app.modules.tenants.interface.schemas import (
     DeleteTenantResponse,
     ProvisionTenantForm,
@@ -171,6 +175,7 @@ async def provision_tenant(
             hosting_mode=form.hosting_mode,
             custom_domain=form.custom_domain,
             primary_color=form.primary_color,
+            secondary_color=form.secondary_color,
             logo_url=None,
         )
     )

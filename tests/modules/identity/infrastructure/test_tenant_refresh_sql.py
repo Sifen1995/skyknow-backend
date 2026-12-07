@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.modules.identity.domain.models import TenantRefreshToken
-from app.modules.identity.infrastructure.tenant_refresh_sql import (
+from app.modules.identity.infrastructure.auth import (
     SqlAlchemyTenantRefreshTokenRepository,
     TenantRefreshTokenStoreError,
 )

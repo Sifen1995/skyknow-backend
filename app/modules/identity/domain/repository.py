@@ -1,10 +1,11 @@
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from app.modules.identity.domain.models import (
     AuditLog,
+    IdentityProvider,
     OrganisationUnit,
     UnitType,
     User,
@@ -18,6 +19,7 @@ class RoleRecord:
     name: str
     scope: str
     description: str | None = None
+    is_system: bool = False
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,12 @@ class TenantUserRepository(Protocol):
 
     async def update_last_login(self, user: User, timestamp: datetime) -> None:
         """Update last_login_at timestamp for a user (HOT update)."""
+        ...
+
+    async def complete_onboarding(
+        self, user_id: UUID, organisation_unit_id: UUID, updated_at: datetime
+    ) -> None:
+        """Assign organisation_unit_id and clear onboarding_required for a user."""
         ...
 
 
@@ -176,4 +184,185 @@ class AuditLogRepository(Protocol):
 
     async def log(self, entry: AuditLog) -> AuditLog:
         """Persist an audit log entry."""
+        ...
+
+
+class IdentityProviderRepository(Protocol):
+    """Port for querying and managing identity providers within a tenant schema."""
+
+    async def list_all(self) -> list[IdentityProvider]:
+        """Fetch all identity providers in the active tenant schema."""
+        ...
+
+    async def list_active(self) -> list[IdentityProvider]:
+        """Fetch all active identity providers in the active tenant schema."""
+        ...
+
+    async def get_by_id(self, idp_id: UUID) -> IdentityProvider | None:
+        """Fetch an identity provider by UUID in the active tenant schema."""
+        ...
+
+    async def get_by_name(self, name: str) -> IdentityProvider | None:
+        """Fetch an identity provider by name in the active tenant schema."""
+        ...
+
+    async def get_active_autologin(self) -> IdentityProvider | None:
+        """Fetch the active identity provider with auto_login_enabled=True, if any."""
+        ...
+
+    async def disable_all_autologin(self, *, exclude_id: UUID | None = None) -> None:
+        """Disable auto_login_enabled on any existing identity providers."""
+        ...
+
+    async def create(self, provider: IdentityProvider) -> IdentityProvider:
+        """Persist a new identity provider in the active tenant schema."""
+        ...
+
+    async def update(self, provider: IdentityProvider) -> IdentityProvider:
+        """Persist changes to an existing identity provider."""
+        ...
+
+    async def has_user_identities(self, idp_id: UUID) -> bool:
+        """Check whether any user_identities rows reference this identity provider."""
+        ...
+
+    async def delete(self, provider: IdentityProvider) -> None:
+        """Delete an identity provider from the active tenant schema."""
+        ...
+
+
+class OIDCDiscoveryFetchError(Exception):
+    """Raised when fetching or parsing the OIDC discovery document fails."""
+
+
+class OIDCDiscoveryClient(Protocol):
+    """Port for fetching OIDC discovery metadata from an external IdP."""
+
+    async def fetch_configuration(self, issuer_url: str) -> dict[str, Any]:
+        """Fetch /.well-known/openid-configuration JSON from issuer_url."""
+        ...
+
+
+@dataclass(frozen=True)
+class OIDCStateRecord:
+    tenant_slug: str
+    idp_id: UUID
+    nonce: str
+
+
+class OIDCStateStore(Protocol):
+    """Port for storing and consuming short-lived OIDC state and nonce records."""
+
+    async def save_state(
+        self,
+        *,
+        state: str,
+        tenant_slug: str,
+        idp_id: UUID,
+        nonce: str,
+        ttl_seconds: int = 600,
+    ) -> None:
+        """Persist OIDC state payload with a short expiration TTL."""
+        ...
+
+    async def consume_state(self, state: str) -> OIDCStateRecord | None:
+        """Look up and immediately delete OIDC state (one-time use)."""
+        ...
+
+
+class OIDCTokenExchangeError(Exception):
+    """Raised when exchanging an OIDC authorization code for tokens fails."""
+
+
+class OIDCTokenClient(Protocol):
+    """Port for exchanging an OIDC authorization code at the IdP token_endpoint."""
+
+    async def exchange_code(
+        self,
+        *,
+        token_endpoint: str,
+        code: str,
+        redirect_uri: str,
+        client_id: str,
+        client_secret: str | None = None,
+    ) -> dict[str, Any]:
+        """Exchange authorization code for token payload containing id_token."""
+        ...
+
+
+class OIDCIdTokenVerificationError(Exception):
+    """Raised when OIDC ID token signature or claim verification fails."""
+
+
+class OIDCIdTokenVerifier(Protocol):
+    """Port for verifying OIDC ID token signatures and claims against JWKS."""
+
+    async def verify_id_token(
+        self,
+        *,
+        id_token: str,
+        jwks_uri: str,
+        issuer: str,
+        client_id: str,
+        nonce: str,
+    ) -> dict[str, Any]:
+        """Verify ID token signature and claims, returning decoded claims."""
+        ...
+
+
+class TenantSchemaSwitcher(Protocol):
+    """Port for resolving a tenant slug and activating its PostgreSQL schema."""
+
+    async def activate_tenant_schema(self, tenant_slug: str) -> None:
+        """Verify tenant is active and switch DB search_path to its schema."""
+        ...
+
+
+@dataclass(frozen=True)
+class OIDCExchangeRecord:
+    user_id: UUID
+    tenant_slug: str
+    onboarding_required: bool
+
+
+class OIDCExchangeStore(Protocol):
+    """Port for storing and consuming short-lived one-time OIDC exchange codes."""
+
+    async def save_exchange_code(
+        self,
+        *,
+        code: str,
+        user_id: UUID,
+        tenant_slug: str,
+        onboarding_required: bool,
+        ttl_seconds: int = 60,
+    ) -> None:
+        """Persist one-time OIDC exchange payload with a short expiration TTL."""
+        ...
+
+    async def consume_exchange_code(self, code: str) -> OIDCExchangeRecord | None:
+        """Look up and immediately delete OIDC exchange code (one-time use)."""
+        ...
+
+
+class OIDCProvisioningPort(Protocol):
+    """Port for group mapping resolution and atomic JIT user provisioning."""
+
+    async def resolve_group_mapping(
+        self, idp_id: UUID, external_groups: list[str]
+    ) -> tuple[UUID | None, UUID | None]:
+        """Resolve highest-priority organisation_unit_id and role_id from external groups."""
+        ...
+
+    async def jit_provision_user(
+        self,
+        *,
+        idp_id: UUID,
+        tenant_slug: str,
+        sub: str,
+        email: str,
+        name: str,
+        groups: list[str],
+    ) -> User:
+        """Atomically link or JIT-provision a tenant user from verified OIDC claims."""
         ...

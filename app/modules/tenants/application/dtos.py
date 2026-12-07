@@ -13,6 +13,7 @@ class ProvisionTenantInput:
     hosting_mode: str = "shared"
     custom_domain: str | None = None
     primary_color: str | None = None
+    secondary_color: str | None = None
     logo_url: str | None = None
 
 
@@ -28,6 +29,7 @@ class ProvisionTenantResult:
     admin_email: str
     admin_name: str
     primary_color: str | None = None
+    secondary_color: str | None = None
     logo_url: str | None = None
 
 
@@ -37,7 +39,14 @@ class TenantBrandingResult:
     subdomain: str
     custom_domain: str | None
     primary_color: str | None
-    logo_url: str | None
+    secondary_color: str | None = None
+    logo_url: str | None = None
+
+
+@dataclass(frozen=True)
+class UpdateTenantBrandingInput:
+    primary_color: str | None = None
+    secondary_color: str | None = None
 
 
 @dataclass(frozen=True)
@@ -53,3 +62,4 @@ class TenantDetailDTO:
     status: str
     created_at: datetime
     updated_at: datetime
+    secondary_color: str | None = None

@@ -5,13 +5,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.composition.database import get_db
 from app.config import settings
-from app.modules.platform_admin.application.login import Login
-from app.modules.platform_admin.application.logout import Logout
-from app.modules.platform_admin.application.refresh import RefreshTokenUseCase
-from app.modules.platform_admin.infrastructure.platform_admin_refresh_sql import (
-    SqlAlchemyPlatformAdminRefreshRepository,
+from app.modules.platform_admin.application.auth import (
+    Login,
+    Logout,
+    RefreshTokenUseCase,
 )
-from app.modules.platform_admin.infrastructure.platform_admin_sql import (
+from app.modules.platform_admin.infrastructure.auth import (
+    SqlAlchemyPlatformAdminRefreshRepository,
     SqlAlchemyPlatformAdminRepository,
 )
 

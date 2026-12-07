@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     API_V1_STR: str = "/api/v1"
     SECRET_KEY: SecretStr
+    IDP_ENCRYPTION_KEY: SecretStr | None = None
+    OIDC_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/oidc/callback"
+    FRONTEND_URL: str
     ALGORITHM: str = "HS256"
 
     # Database

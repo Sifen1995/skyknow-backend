@@ -152,7 +152,7 @@ class TenantUserProfile:
     name: str
     email: str
     role: str
-    organisation_unit_id: UUID
+    organisation_unit_id: UUID | None
     status: str
     is_admin: bool = False
 
@@ -174,3 +174,92 @@ class TenantRefreshResult:
     family_id: UUID
     current_generation: int
     expires_in: int
+
+
+@dataclass(frozen=True)
+class IdPDetailDTO:
+    id: UUID
+    name: str
+    type: str
+    settings: dict[str, Any]
+    auto_login_enabled: bool
+    is_active: bool
+    enforce_sso: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class OIDCSettingsInput:
+    issuer_url: str
+    client_id: str
+    client_secret: str | None = None
+    scopes: str = "openid profile email"
+    groups_claim: str = "groups"
+
+
+@dataclass(frozen=True)
+class CreateIdentityProviderInput:
+    name: str
+    type: str
+    settings: OIDCSettingsInput
+    auto_login_enabled: bool = False
+    is_active: bool = True
+    enforce_sso: bool = False
+
+
+@dataclass(frozen=True)
+class OIDCTestResult:
+    valid: bool
+    issuer: str | None = None
+    authorization_endpoint: str | None = None
+    token_endpoint: str | None = None
+    jwks_uri: str | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class UpdateIdentityProviderInput:
+    name: str | None = None
+    settings: OIDCSettingsInput | None = None
+    auto_login_enabled: bool | None = None
+    is_active: bool | None = None
+    enforce_sso: bool | None = None
+
+
+@dataclass(frozen=True)
+class DeleteIdentityProviderResult:
+    id: UUID
+    name: str
+    message: str
+
+
+@dataclass(frozen=True)
+class PublicSSOProviderDTO:
+    id: UUID
+    name: str
+    type: str
+    auto_login_enabled: bool
+    enforce_sso: bool
+
+
+@dataclass(frozen=True)
+class OIDCUserClaimsDTO:
+    idp_id: UUID
+    tenant_slug: str
+    sub: str
+    email: str
+    name: str
+    groups: list[str]
+
+
+@dataclass(frozen=True)
+class OIDCExchangeResult:
+    login_result: TenantLoginResult
+    onboarding_required: bool
+
+
+@dataclass(frozen=True)
+class CompleteOnboardingResult:
+    organisation_unit_id: UUID
+    onboarding_required: bool = False

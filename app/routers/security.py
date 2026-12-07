@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Any
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
@@ -30,12 +30,9 @@ async def require_trusted_origin(request: Request) -> None:
         )
 
 
-async def require_authenticated_user(
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None,
-        Depends(bearer_scheme),
-    ],
-) -> AuthenticatedUser:
+def _decode_access_payload(
+    credentials: HTTPAuthorizationCredentials | None,
+) -> dict[str, Any]:
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -63,8 +60,32 @@ async def require_authenticated_user(
             detail="Access token is invalid or expired",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    return payload
 
-    return AuthenticatedUser(user_id=user_id)
+
+async def require_authenticated_user(
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(bearer_scheme),
+    ],
+) -> AuthenticatedUser:
+    payload = _decode_access_payload(credentials)
+    return AuthenticatedUser(user_id=str(payload["sub"]))
+
+
+async def require_tenant_admin(
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(bearer_scheme),
+    ],
+) -> AuthenticatedUser:
+    payload = _decode_access_payload(credentials)
+    if payload.get("is_admin") is not True and payload.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tenant administrator privileges required",
+        )
+    return AuthenticatedUser(user_id=str(payload["sub"]))
 
 
 async def require_authenticated_platform_admin(

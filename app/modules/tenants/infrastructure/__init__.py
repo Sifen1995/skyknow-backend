@@ -1,11 +1,9 @@
-from app.modules.tenants.infrastructure.schema_provisioner import (
+from app.modules.tenants.infrastructure.provisioning import (
     PostgresTenantSchemaProvisioner,
     generate_schema_name,
 )
-from app.modules.tenants.infrastructure.tenant_cache_cleaner import (
+from app.modules.tenants.infrastructure.tenants import (
     RedisTenantCacheCleaner,
-)
-from app.modules.tenants.infrastructure.tenant_sql import (
     SqlAlchemyTenantRepository,
 )
 

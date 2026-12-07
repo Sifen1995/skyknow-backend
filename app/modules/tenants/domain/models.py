@@ -28,6 +28,9 @@ class Tenant(GlobalBase):
         String(length=32), server_default="shared", nullable=False
     )
     primary_color: Mapped[str | None] = mapped_column(String(length=32), nullable=True)
+    secondary_color: Mapped[str | None] = mapped_column(
+        String(length=32), nullable=True
+    )
     logo_url: Mapped[str | None] = mapped_column(String(length=500), nullable=True)
     status: Mapped[str] = mapped_column(
         String(length=32), server_default="active", nullable=False

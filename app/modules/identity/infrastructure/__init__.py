@@ -1,25 +1,35 @@
-from app.modules.identity.infrastructure.tenant_organisation_unit_sql import (
-    SqlAlchemyTenantAuditLogRepository,
-    SqlAlchemyTenantOrganisationUnitRepository,
-)
-from app.modules.identity.infrastructure.tenant_refresh_sql import (
+from app.modules.identity.infrastructure.auth import (
+    CachedTenantRoleRepository,
+    SqlAlchemyTenantIdentityRepository,
     SqlAlchemyTenantRefreshTokenRepository,
+    SqlAlchemyTenantUserRepository,
     TenantRefreshTokenStoreError,
 )
-from app.modules.identity.infrastructure.tenant_role_sql import (
-    CachedTenantRoleRepository,
+from app.modules.identity.infrastructure.identity_providers import (
+    HttpxOIDCDiscoveryClient,
+    HttpxOIDCTokenClient,
+    PyJWTOIDCIdTokenVerifier,
+    RedisOIDCStateStore,
+    SqlAlchemyTenantIdPRepository,
+    SqlAlchemyTenantSchemaSwitcher,
 )
-from app.modules.identity.infrastructure.tenant_user_sql import (
-    SqlAlchemyTenantIdentityRepository,
-    SqlAlchemyTenantUserRepository,
+from app.modules.identity.infrastructure.organisation_units import (
+    SqlAlchemyTenantAuditLogRepository,
+    SqlAlchemyTenantOrganisationUnitRepository,
 )
 
 __all__ = [
     "CachedTenantRoleRepository",
+    "HttpxOIDCDiscoveryClient",
+    "HttpxOIDCTokenClient",
+    "PyJWTOIDCIdTokenVerifier",
+    "RedisOIDCStateStore",
     "SqlAlchemyTenantAuditLogRepository",
+    "SqlAlchemyTenantIdPRepository",
     "SqlAlchemyTenantIdentityRepository",
     "SqlAlchemyTenantOrganisationUnitRepository",
     "SqlAlchemyTenantRefreshTokenRepository",
+    "SqlAlchemyTenantSchemaSwitcher",
     "SqlAlchemyTenantUserRepository",
     "TenantRefreshTokenStoreError",
 ]

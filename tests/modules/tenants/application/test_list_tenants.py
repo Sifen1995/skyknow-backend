@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.modules.tenants.application.list_tenants import ListTenants
+from app.modules.tenants.application.tenants import ListTenants
 from app.modules.tenants.domain.models import Tenant
 
 

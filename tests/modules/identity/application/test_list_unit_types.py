@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 
 from app.modules.identity.application.dtos import UnitTypeDTO
-from app.modules.identity.application.list_unit_types import ListUnitTypes
+from app.modules.identity.application.unit_types import ListUnitTypes
 from app.modules.identity.domain.models import UnitType
 from app.modules.identity.domain.repository import OrganisationUnitRepository
 

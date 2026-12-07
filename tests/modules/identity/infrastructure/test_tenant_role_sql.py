@@ -6,7 +6,7 @@ import pytest
 
 from app.modules.identity.domain.enums import RoleScope, SystemRole
 from app.modules.identity.domain.models import Role
-from app.modules.identity.infrastructure.tenant_role_sql import (
+from app.modules.identity.infrastructure.auth import (
     CachedTenantRoleRepository,
 )
 

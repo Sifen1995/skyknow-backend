@@ -5,6 +5,11 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.core.security import hash_password
+from app.modules.identity.application.auth import (
+    TenantAdminLogin,
+    TenantLogout,
+    TenantRefreshTokenUseCase,
+)
 from app.modules.identity.application.dtos import (
     TenantLoginRequest,
     TenantLogoutRequest,
@@ -15,9 +20,6 @@ from app.modules.identity.application.errors import (
     TenantRefreshTokenInvalidError,
     TenantUserDisabledError,
 )
-from app.modules.identity.application.logout import TenantLogout
-from app.modules.identity.application.refresh_token import TenantRefreshTokenUseCase
-from app.modules.identity.application.tenant_admin_login import TenantAdminLogin
 from app.modules.identity.domain.enums import RoleScope, SystemRole, UserStatus
 from app.modules.identity.domain.models import Role, User, UserIdentity
 from app.modules.identity.domain.repository import TenantRefreshTokenRecord
