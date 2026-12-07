@@ -2,8 +2,8 @@ from uuid import uuid4
 
 import pytest
 
+from app.modules.platform_admin.application.auth import Logout
 from app.modules.platform_admin.application.dtos import LogoutRequest
-from app.modules.platform_admin.application.logout import Logout
 
 
 class FakePlatformAdminRefreshTokenRepository:

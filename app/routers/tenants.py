@@ -2,10 +2,24 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Request
 
-from app.composition.tenants import get_tenant_branding_use_case
+from app.composition.tenants import (
+    get_tenant_branding_use_case,
+    get_update_tenant_branding_use_case,
+)
+from app.modules.tenants.application.branding import (
+    GetTenantBranding,
+    UpdateTenantBranding,
+)
+from app.modules.tenants.application.dtos import UpdateTenantBrandingInput
 from app.modules.tenants.application.errors import InvalidTenantInputError
-from app.modules.tenants.application.get_tenant_branding import GetTenantBranding
-from app.modules.tenants.interface.schemas import TenantBrandingResponse
+from app.modules.tenants.interface.schemas import (
+    TenantBrandingResponse,
+    UpdateTenantBrandingRequest,
+)
+from app.routers.security import (
+    require_authenticated_user,
+    require_trusted_origin,
+)
 
 router = APIRouter(prefix="/tenants", tags=["Tenants"])
 
@@ -102,4 +116,80 @@ async def get_tenant_branding(
     use_case: Annotated[GetTenantBranding, Depends(get_tenant_branding_use_case)],
 ) -> TenantBrandingResponse:
     result = await use_case.execute(identifier)
+    return TenantBrandingResponse.model_validate(result)
+
+
+@router.patch(
+    "/branding",
+    response_model=TenantBrandingResponse,
+    summary="Update tenant branding colors",
+    description=(
+        "Allows a tenant administrator to partially update brand colors (primary_color, secondary_color). "
+        "Tenant is resolved via 'X-Tenant-Subdomain' header, custom domain, or request host. "
+        "Requires authentication and trusted origin."
+    ),
+    dependencies=[
+        Depends(require_trusted_origin),
+        Depends(require_authenticated_user),
+    ],
+    responses={
+        200: {"description": "Tenant branding colors updated successfully."},
+        400: {"description": "Missing or unresolvable tenant header."},
+        401: {"description": "Authentication required."},
+        403: {"description": "Untrusted request origin."},
+        404: {"description": "Tenant was not found."},
+        422: {"description": "Validation error on request body."},
+    },
+)
+async def update_tenant_branding_from_header(
+    request: Request,
+    payload: UpdateTenantBrandingRequest,
+    use_case: Annotated[
+        UpdateTenantBranding, Depends(get_update_tenant_branding_use_case)
+    ],
+    x_tenant_subdomain: Annotated[
+        str | None,
+        Header(
+            alias="X-Tenant-Subdomain",
+            description="Tenant subdomain (e.g. 'cbe').",
+            examples=["cbe"],
+        ),
+    ] = None,
+) -> TenantBrandingResponse:
+    identifier = extract_tenant_identifier_from_request(
+        request, explicit_header=x_tenant_subdomain
+    )
+    result = await use_case.execute(
+        identifier,
+        UpdateTenantBrandingInput(
+            primary_color=payload.primary_color,
+            secondary_color=payload.secondary_color,
+        ),
+    )
+    return TenantBrandingResponse.model_validate(result)
+
+
+@router.patch(
+    "/branding/{identifier}",
+    response_model=TenantBrandingResponse,
+    include_in_schema=False,
+    dependencies=[
+        Depends(require_trusted_origin),
+        Depends(require_authenticated_user),
+    ],
+)
+async def update_tenant_branding_alias(
+    identifier: str,
+    payload: UpdateTenantBrandingRequest,
+    use_case: Annotated[
+        UpdateTenantBranding, Depends(get_update_tenant_branding_use_case)
+    ],
+) -> TenantBrandingResponse:
+    result = await use_case.execute(
+        identifier,
+        UpdateTenantBrandingInput(
+            primary_color=payload.primary_color,
+            secondary_color=payload.secondary_color,
+        ),
+    )
     return TenantBrandingResponse.model_validate(result)

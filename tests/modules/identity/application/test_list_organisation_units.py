@@ -8,7 +8,7 @@ from app.modules.identity.application.dtos import (
     OrganisationUnitDetailDTO,
     UnitTypeSummaryDTO,
 )
-from app.modules.identity.application.list_organisation_units import (
+from app.modules.identity.application.organisation_units import (
     ListOrganisationUnits,
 )
 from app.modules.identity.domain.models import OrganisationUnit, UnitType

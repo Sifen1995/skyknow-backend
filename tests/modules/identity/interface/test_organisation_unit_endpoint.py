@@ -29,6 +29,7 @@ from app.modules.identity.application.errors import (
 from app.routers.security import (
     AuthenticatedUser,
     require_authenticated_user,
+    require_tenant_admin,
     require_trusted_origin,
 )
 
@@ -128,6 +129,7 @@ def test_create_organisation_unit_endpoint_success(
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_create_organisation_unit_use_case] = lambda: (
         fake_use_case
@@ -190,6 +192,7 @@ def test_create_organization_unit_alias_success(
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_create_organisation_unit_use_case] = lambda: (
         fake_use_case
@@ -245,6 +248,7 @@ def test_create_org_unit_top_level_endpoint_success(
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_create_organisation_unit_use_case] = lambda: (
         fake_use_case
@@ -299,6 +303,7 @@ def test_create_organisation_unit_endpoint_not_found(
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_create_organisation_unit_use_case] = lambda: (
         fake_use_case
@@ -336,6 +341,7 @@ def test_create_organisation_unit_endpoint_conflict(
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_create_organisation_unit_use_case] = lambda: (
         fake_use_case
@@ -384,6 +390,7 @@ def test_list_organisation_units_endpoint_success(
     fake_use_case = FakeListOrganisationUnits(result=mock_units)
 
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_list_organisation_units_use_case] = lambda: (
         fake_use_case
@@ -454,6 +461,7 @@ def test_list_organisation_units_aliases(
     fake_use_case = FakeListOrganisationUnits(result=mock_units)
 
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_list_organisation_units_use_case] = lambda: (
         fake_use_case
@@ -495,6 +503,7 @@ def test_delete_organisation_unit_endpoint_success(
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_delete_organisation_unit_use_case] = lambda: (
         fake_use_case
@@ -533,6 +542,7 @@ def test_delete_organisation_unit_endpoint_not_found(
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_delete_organisation_unit_use_case] = lambda: (
         fake_use_case
@@ -567,6 +577,7 @@ def test_delete_organisation_unit_endpoint_has_children(
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_delete_organisation_unit_use_case] = lambda: (
         fake_use_case
@@ -603,6 +614,7 @@ def test_delete_organisation_unit_endpoint_aliases(
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
     app.dependency_overrides[require_authenticated_user] = lambda: mock_admin_user
+    app.dependency_overrides[require_tenant_admin] = lambda: mock_admin_user
     app.dependency_overrides[get_tenant_context] = lambda: mock_tenant_context
     app.dependency_overrides[get_delete_organisation_unit_use_case] = lambda: (
         fake_use_case
@@ -638,5 +650,52 @@ def test_delete_organisation_unit_endpoint_unauthenticated() -> None:
                 headers={"X-Tenant-Subdomain": "cbe"},
             )
             assert response.status_code == 401
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_non_admin_can_list_org_units_but_cannot_mutate() -> None:
+    from app.config import settings
+    from app.core.security import create_access_token
+
+    token = create_access_token(
+        str(uuid4()),
+        secret_key=settings.SECRET_KEY.get_secret_value(),
+        algorithm=settings.ALGORITHM,
+        expires_seconds=900,
+        extra_claims={
+            "tenant": "cbe",
+            "role": "viewer",
+            "is_admin": False,
+            "email": "viewer@cbe.et",
+            "org_unit_id": None,
+            "onboarding_required": True,
+        },
+    )
+
+    app.dependency_overrides[require_trusted_origin] = lambda: None
+    app.dependency_overrides[get_tenant_context] = lambda: TenantContext(
+        subdomain="cbe", schema_name="tenant_cbe", session=AsyncMock()
+    )
+    app.dependency_overrides[get_list_organisation_units_use_case] = lambda: (
+        FakeListOrganisationUnits(result=[])
+    )
+
+    try:
+        client = TestClient(app)
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "X-Tenant-Subdomain": "cbe",
+        }
+        get_resp = client.get("/api/v1/org-units", headers=headers)
+        assert get_resp.status_code == 200
+        assert get_resp.json() == []
+
+        post_resp = client.post(
+            "/api/v1/org-units",
+            json={"name": "Finance", "unit_type_id": str(uuid4())},
+            headers=headers,
+        )
+        assert post_resp.status_code == 403
     finally:
         app.dependency_overrides.clear()

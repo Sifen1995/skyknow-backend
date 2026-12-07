@@ -9,7 +9,7 @@ from app.modules.identity.application.errors import (
     UnitTypeAlreadyExistsError,
     UnitTypeNotFoundError,
 )
-from app.modules.identity.application.update_unit_type import UpdateUnitType
+from app.modules.identity.application.unit_types import UpdateUnitType
 from app.modules.identity.domain.enums import AuditAction, AuditTargetType
 from app.modules.identity.domain.models import AuditLog, UnitType
 from app.modules.identity.domain.repository import (

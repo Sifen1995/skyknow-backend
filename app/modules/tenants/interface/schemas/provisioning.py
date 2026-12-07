@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -77,6 +76,14 @@ class ProvisionTenantForm:
                 examples=["#9333EA"],
             ),
         ] = None,
+        secondary_color: Annotated[
+            str | None,
+            Form(
+                pattern=r"^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$",
+                description="Secondary brand color in hex format (e.g. #F59E0B).",
+                examples=["#F59E0B"],
+            ),
+        ] = None,
         logo: Annotated[
             UploadFile | None,
             File(
@@ -92,6 +99,7 @@ class ProvisionTenantForm:
         self.hosting_mode = hosting_mode
         self.custom_domain = custom_domain
         self.primary_color = primary_color
+        self.secondary_color = secondary_color
         self.logo = logo
 
 
@@ -147,6 +155,12 @@ class ProvisionTenantRequest(BaseModel):
         description="Primary brand color in hex format (e.g. #1E40AF).",
         examples=["#1E40AF"],
     )
+    secondary_color: str | None = Field(
+        default=None,
+        pattern=r"^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$",
+        description="Secondary brand color in hex format (e.g. #F59E0B).",
+        examples=["#F59E0B"],
+    )
     logo_url: str | None = Field(
         default=None,
         max_length=500,
@@ -168,42 +182,6 @@ class ProvisionTenantResponse(BaseModel):
     admin_email: str
     admin_name: str
     primary_color: str | None = None
+    secondary_color: str | None = None
     logo_url: str | None = None
     message: str = "Tenant provisioned successfully."
-
-
-class TenantBrandingResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    name: str
-    subdomain: str
-    custom_domain: str | None
-    primary_color: str | None
-    logo_url: str | None
-
-
-class UploadTenantLogoResponse(BaseModel):
-    subdomain: str
-    logo_url: str
-    message: str = "Tenant logo uploaded successfully."
-
-
-class DeleteTenantResponse(BaseModel):
-    subdomain: str
-    message: str = "Tenant and all associated assets deleted successfully."
-
-
-class TenantResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    name: str
-    subdomain: str
-    schema_name: str
-    custom_domain: str | None = None
-    hosting_mode: str
-    primary_color: str | None = None
-    logo_url: str | None = None
-    status: str
-    created_at: datetime
-    updated_at: datetime

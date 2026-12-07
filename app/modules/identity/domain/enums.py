@@ -8,6 +8,7 @@ class UserStatus(StrEnum):
 
 
 class SystemRole(StrEnum):
+    VIEWER = "viewer"
     ADMIN = "admin"
     AUTHOR = "author"
     REVIEWER = "reviewer"

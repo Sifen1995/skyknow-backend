@@ -732,7 +732,83 @@
           "response": []
         },
         {
-          "name": "03 Tenant Logout",
+          "name": "03 Update Tenant Branding",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Branding reflects updated secondary color\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.subdomain).to.eql(pm.environment.get(\"tenant_subdomain\"));",
+                  "    pm.expect(jsonData.secondary_color).to.eql(\"#F59E0B\");",
+                  "    pm.expect(jsonData.primary_color).to.eql(pm.environment.get(\"tenant_primary_color\"));",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tenant_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Tenant-Subdomain",
+                "value": "{{tenant_subdomain}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"secondary_color\": \"#F59E0B\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/tenants/branding",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tenants",
+                "branding"
+              ]
+            },
+            "description": "Allows authenticated tenant administrator to partially update brand colors (e.g. secondary_color)."
+          },
+          "response": []
+        },
+        {
+          "name": "04 Tenant Logout",
           "event": [
             {
               "listen": "test",
@@ -796,7 +872,7 @@
           "response": []
         },
         {
-          "name": "04 List Org Unit Types",
+          "name": "05 List Org Unit Types",
           "event": [
             {
               "listen": "test",
@@ -857,7 +933,7 @@
           "response": []
         },
         {
-          "name": "05 Create Org Unit Type",
+          "name": "06 Create Org Unit Type",
           "event": [
             {
               "listen": "test",
@@ -929,7 +1005,7 @@
           "response": []
         },
         {
-          "name": "06 List Organisation Units",
+          "name": "07 List Organisation Units",
           "event": [
             {
               "listen": "test",
@@ -996,7 +1072,7 @@
           "response": []
         },
         {
-          "name": "07 Create Organisation Unit",
+          "name": "08 Create Organisation Unit",
           "event": [
             {
               "listen": "test",
@@ -1075,7 +1151,7 @@
           "response": []
         },
         {
-          "name": "08 Update Organisation Unit Type",
+          "name": "09 Update Organisation Unit Type",
           "event": [
             {
               "listen": "test",
@@ -1148,7 +1224,7 @@
           "response": []
         },
         {
-          "name": "09 Delete Organisation Unit",
+          "name": "10 Delete Organisation Unit",
           "event": [
             {
               "listen": "test",

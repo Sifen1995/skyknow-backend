@@ -27,6 +27,16 @@ class TenantRepository(Protocol):
         """Update logo_url for a tenant in the public schema."""
         ...
 
+    async def update_tenant_branding(
+        self,
+        *,
+        subdomain: str,
+        primary_color: str | None = None,
+        secondary_color: str | None = None,
+    ) -> Tenant | None:
+        """Update branding colors for a tenant in the public schema."""
+        ...
+
     async def create_tenant(
         self,
         *,
@@ -35,6 +45,7 @@ class TenantRepository(Protocol):
         custom_domain: str | None = None,
         hosting_mode: str = "shared",
         primary_color: str | None = None,
+        secondary_color: str | None = None,
         logo_url: str | None = None,
     ) -> Tenant:
         """Insert and return a newly registered tenant."""

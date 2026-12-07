@@ -9,42 +9,61 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.composition.database import get_db
 from app.composition.redis import get_redis
 from app.config import settings
-from app.modules.identity.application.create_organisation_unit import (
-    CreateOrganisationUnit,
-)
-from app.modules.identity.application.create_unit_type import CreateUnitType
-from app.modules.identity.application.delete_organisation_unit import (
-    DeleteOrganisationUnit,
+from app.core.crypto import resolve_fernet_key
+from app.modules.identity.application.auth import (
+    CompleteOnboarding,
+    TenantLogin,
+    TenantLogout,
+    TenantRefreshTokenUseCase,
 )
 from app.modules.identity.application.errors import (
     TenantInactiveError,
     TenantNotFoundError,
 )
-from app.modules.identity.application.list_organisation_units import (
+from app.modules.identity.application.identity_providers import (
+    CreateIdentityProvider,
+    DeleteIdentityProvider,
+    ExchangeOIDCCode,
+    HandleOIDCCallback,
+    InitiateOIDCLogin,
+    ListIdentityProviders,
+    ListPublicSSOProviders,
+    OIDCDiscoveryTester,
+    UpdateIdentityProvider,
+)
+from app.modules.identity.application.organisation_units import (
+    CreateOrganisationUnit,
+    DeleteOrganisationUnit,
     ListOrganisationUnits,
 )
-from app.modules.identity.application.list_unit_types import ListUnitTypes
-from app.modules.identity.application.logout import TenantLogout
-from app.modules.identity.application.refresh_token import TenantRefreshTokenUseCase
-from app.modules.identity.application.tenant_admin_login import TenantLogin
-from app.modules.identity.application.update_unit_type import UpdateUnitType
-from app.modules.identity.infrastructure.tenant_organisation_unit_sql import (
+from app.modules.identity.application.unit_types import (
+    CreateUnitType,
+    ListUnitTypes,
+    UpdateUnitType,
+)
+from app.modules.identity.infrastructure.auth import (
+    CachedTenantRoleRepository,
+    SqlAlchemyTenantIdentityRepository,
+    SqlAlchemyTenantRefreshTokenRepository,
+    SqlAlchemyTenantUserRepository,
+)
+from app.modules.identity.infrastructure.identity_providers import (
+    HttpxOIDCDiscoveryClient,
+    HttpxOIDCTokenClient,
+    PyJWTOIDCIdTokenVerifier,
+    RedisOIDCExchangeStore,
+    RedisOIDCStateStore,
+    SqlAlchemyOIDCProvisioningRepository,
+    SqlAlchemyTenantIdPRepository,
+    SqlAlchemyTenantSchemaSwitcher,
+)
+from app.modules.identity.infrastructure.organisation_units import (
     SqlAlchemyTenantAuditLogRepository,
     SqlAlchemyTenantOrganisationUnitRepository,
 )
-from app.modules.identity.infrastructure.tenant_refresh_sql import (
-    SqlAlchemyTenantRefreshTokenRepository,
-)
-from app.modules.identity.infrastructure.tenant_role_sql import (
-    CachedTenantRoleRepository,
-)
-from app.modules.identity.infrastructure.tenant_user_sql import (
-    SqlAlchemyTenantIdentityRepository,
-    SqlAlchemyTenantUserRepository,
-)
 from app.modules.tenants.domain.enums import TenantStatus
-from app.modules.tenants.infrastructure.schema_provisioner import generate_schema_name
-from app.modules.tenants.infrastructure.tenant_sql import SqlAlchemyTenantRepository
+from app.modules.tenants.infrastructure.provisioning import generate_schema_name
+from app.modules.tenants.infrastructure.tenants import SqlAlchemyTenantRepository
 
 
 @dataclass(frozen=True)
@@ -219,4 +238,131 @@ def get_list_organisation_units_use_case(
 ) -> ListOrganisationUnits:
     return ListOrganisationUnits(
         unit_repository=SqlAlchemyTenantOrganisationUnitRepository(ctx.session),
+    )
+
+
+def get_list_identity_providers_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> ListIdentityProviders:
+    return ListIdentityProviders(
+        idp_repo=SqlAlchemyTenantIdPRepository(ctx.session),
+    )
+
+
+def _resolve_idp_encryption_key() -> bytes:
+    idp_key = (
+        settings.IDP_ENCRYPTION_KEY.get_secret_value()
+        if settings.IDP_ENCRYPTION_KEY is not None
+        else None
+    )
+    return resolve_fernet_key(
+        idp_key,
+        fallback_secret=settings.SECRET_KEY.get_secret_value(),
+    )
+
+
+def get_create_identity_provider_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> CreateIdentityProvider:
+    return CreateIdentityProvider(
+        idp_repo=SqlAlchemyTenantIdPRepository(ctx.session),
+        audit_repository=SqlAlchemyTenantAuditLogRepository(ctx.session),
+        encryption_key=_resolve_idp_encryption_key(),
+    )
+
+
+def get_update_identity_provider_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> UpdateIdentityProvider:
+    return UpdateIdentityProvider(
+        idp_repo=SqlAlchemyTenantIdPRepository(ctx.session),
+        audit_repository=SqlAlchemyTenantAuditLogRepository(ctx.session),
+        encryption_key=_resolve_idp_encryption_key(),
+    )
+
+
+def get_delete_identity_provider_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> DeleteIdentityProvider:
+    return DeleteIdentityProvider(
+        idp_repo=SqlAlchemyTenantIdPRepository(ctx.session),
+        audit_repository=SqlAlchemyTenantAuditLogRepository(ctx.session),
+    )
+
+
+def get_test_oidc_discovery_use_case() -> OIDCDiscoveryTester:
+    return OIDCDiscoveryTester(discovery_client=HttpxOIDCDiscoveryClient())
+
+
+def get_list_public_sso_providers_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> ListPublicSSOProviders:
+    return ListPublicSSOProviders(
+        idp_repo=SqlAlchemyTenantIdPRepository(ctx.session),
+    )
+
+
+def get_initiate_oidc_login_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> InitiateOIDCLogin:
+    return InitiateOIDCLogin(
+        idp_repo=SqlAlchemyTenantIdPRepository(ctx.session),
+        discovery_client=HttpxOIDCDiscoveryClient(),
+        state_store=RedisOIDCStateStore(redis),
+        redirect_uri=settings.OIDC_REDIRECT_URI,
+    )
+
+
+def get_handle_oidc_callback_use_case(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> HandleOIDCCallback:
+    return HandleOIDCCallback(
+        state_store=RedisOIDCStateStore(redis),
+        schema_switcher=SqlAlchemyTenantSchemaSwitcher(db),
+        idp_repo=SqlAlchemyTenantIdPRepository(db),
+        discovery_client=HttpxOIDCDiscoveryClient(),
+        token_client=HttpxOIDCTokenClient(),
+        id_token_verifier=PyJWTOIDCIdTokenVerifier(),
+        provisioning_repo=SqlAlchemyOIDCProvisioningRepository(
+            db, role_repository=CachedTenantRoleRepository(db, redis)
+        ),
+        exchange_store=RedisOIDCExchangeStore(redis),
+        encryption_key=_resolve_idp_encryption_key(),
+        redirect_uri=settings.OIDC_REDIRECT_URI,
+        frontend_url=settings.FRONTEND_URL,
+    )
+
+
+def get_exchange_oidc_code_use_case(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> ExchangeOIDCCode:
+    return ExchangeOIDCCode(
+        exchange_store=RedisOIDCExchangeStore(redis),
+        schema_switcher=SqlAlchemyTenantSchemaSwitcher(db),
+        user_repository=SqlAlchemyTenantUserRepository(db),
+        refresh_token_repository=SqlAlchemyTenantRefreshTokenRepository(db),
+        role_repository=CachedTenantRoleRepository(db, redis),
+        access_token_ttl_seconds=settings.ACCESS_TOKEN_TTL_SECONDS,
+        refresh_token_ttl_seconds=settings.REFRESH_TOKEN_TTL_SECONDS,
+        jwt_secret_key=settings.SECRET_KEY.get_secret_value(),
+        jwt_algorithm=settings.ALGORITHM,
+    )
+
+
+def get_complete_onboarding_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> CompleteOnboarding:
+    return CompleteOnboarding(
+        user_repository=SqlAlchemyTenantUserRepository(ctx.session),
+        unit_repository=SqlAlchemyTenantOrganisationUnitRepository(ctx.session),
+        refresh_token_repository=SqlAlchemyTenantRefreshTokenRepository(ctx.session),
+        role_repository=CachedTenantRoleRepository(ctx.session, redis),
+        access_token_ttl_seconds=settings.ACCESS_TOKEN_TTL_SECONDS,
+        refresh_token_ttl_seconds=settings.REFRESH_TOKEN_TTL_SECONDS,
+        jwt_secret_key=settings.SECRET_KEY.get_secret_value(),
+        jwt_algorithm=settings.ALGORITHM,
     )

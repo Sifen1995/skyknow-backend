@@ -7,7 +7,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApplicationError
-from app.modules.platform_admin.domain.models import PlatformAdminRefreshToken
+from app.modules.platform_admin.domain.models import (
+    PlatformAdmin,
+    PlatformAdminRefreshToken,
+)
 from app.modules.platform_admin.domain.platform_admin_repository import (
     PlatformAdminRefreshTokenRecord,
 )
@@ -22,6 +25,57 @@ class RefreshTokenStoreError(ApplicationError):
     code = "refresh_token_store_error"
 
 
+class SqlAlchemyPlatformAdminRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_platform_admin_by_email(self, email: str) -> PlatformAdmin | None:
+        """Return a platform admin by their email address."""
+        result = await self._session.execute(
+            select(PlatformAdmin).where(PlatformAdmin.email == email)
+        )
+        return result.scalar_one_or_none()
+
+    async def create_platform_admin(
+        self,
+        *,
+        name: str,
+        email: str,
+        password_hash: str,
+        is_super_superuser: bool = False,
+    ) -> PlatformAdmin | None:
+        """Insert a platform admin unless the email already exists."""
+        existing = await self.get_platform_admin_by_email(email)
+        if existing is not None:
+            return None
+
+        admin = PlatformAdmin(
+            name=name,
+            email=email,
+            password_hash=password_hash,
+            is_super_superuser=is_super_superuser,
+        )
+        self._session.add(admin)
+        await self._session.flush()
+        return admin
+
+    async def get_platform_admin_by_id(
+        self, platform_admin_id: UUID
+    ) -> PlatformAdmin | None:
+        """Return a platform admin by their ID."""
+        result = await self._session.execute(
+            select(PlatformAdmin).where(PlatformAdmin.id == platform_admin_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def update_last_login(
+        self, admin: PlatformAdmin, logged_in_at: datetime
+    ) -> None:
+        """Update last_login_at timestamp for a platform admin."""
+        admin.last_login_at = logged_in_at
+        await self._session.flush()
+
+
 class SqlAlchemyPlatformAdminRefreshRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -34,15 +88,7 @@ class SqlAlchemyPlatformAdminRefreshRepository:
         secret_hash: str,
         expires_at: datetime,
     ) -> None:
-        """Insert a new refresh token family row (one row per active family).
-
-        family_id is the PK — the DB server_default sets current_generation = 1.
-
-        Raises:
-            RefreshTokenStoreError: on any IntegrityError (duplicate family_id,
-                unknown platform_admin_id FK, etc.) so the caller always gets
-                a typed domain error instead of a raw SQLAlchemy exception.
-        """
+        """Insert a new refresh token family row (one row per active family)."""
         self._session.add(
             PlatformAdminRefreshToken(
                 family_id=family_id,
@@ -66,10 +112,7 @@ class SqlAlchemyPlatformAdminRefreshRepository:
     async def get_refresh_token(
         self, family_id: UUID
     ) -> PlatformAdminRefreshTokenRecord | None:
-        """Fetch the token family row.
-
-        Returns None when the family_id does not exist.
-        """
+        """Fetch the token family row."""
         result = await self._session.execute(
             select(PlatformAdminRefreshToken).where(
                 PlatformAdminRefreshToken.family_id == family_id
@@ -116,22 +159,7 @@ class SqlAlchemyPlatformAdminRefreshRepository:
         new_secret_hash: str,
         new_expires_at: datetime,
     ) -> int:
-        """Atomically increment current_generation and store the new secret hash.
-
-        Single UPDATE … RETURNING round trip — no extra SELECT needed.
-
-        updated_at is set explicitly because SQLAlchemy's onupdate=func.now()
-        only fires for ORM unit-of-work flushes, not Core UPDATE statements.
-
-        Returns:
-            The new current_generation value after the increment, so the
-            use-case can embed it in the token payload for verification on
-            the next rotation call.
-
-        Raises:
-            RefreshTokenStoreError: when no row was updated, meaning the
-                family_id doesn't exist or the token is already revoked.
-        """
+        """Atomically increment current_generation and store the new secret hash."""
         result = await self._session.execute(
             update(PlatformAdminRefreshToken)
             .where(
@@ -154,13 +182,7 @@ class SqlAlchemyPlatformAdminRefreshRepository:
         return new_generation
 
     async def revoke_refresh_token(self, family_id: UUID) -> None:
-        """Mark a token family as revoked by setting revoked_at.
-
-        The WHERE revoked_at IS NULL guard makes this idempotent — revoking
-        an already-revoked token is a no-op rather than an error.
-        Explicitly commits the transaction so the revocation persists even if
-        the caller subsequently raises an HTTP/Application error.
-        """
+        """Mark a token family as revoked by setting revoked_at."""
         await self._session.execute(
             update(PlatformAdminRefreshToken)
             .where(

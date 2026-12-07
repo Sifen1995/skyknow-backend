@@ -13,7 +13,12 @@ from app.core.logging import setup_logging
 from app.core.middleware import RequestIDMiddleware, SecurityHeadersMiddleware
 from app.core.redis import close_redis, init_redis
 from app.routers.health import router as health_router
-from app.routers.identity import org_units_router, unit_types_router
+from app.routers.identity import (
+    admin_idp_router,
+    auth_sso_router,
+    org_units_router,
+    unit_types_router,
+)
 from app.routers.identity import router as identity_router
 from app.routers.platform_admin import router as platform_admin_router
 from app.routers.security import require_authenticated_user
@@ -26,6 +31,8 @@ public_router.include_router(tenants_router, prefix=settings.API_V1_STR)
 public_router.include_router(identity_router, prefix=settings.API_V1_STR)
 public_router.include_router(unit_types_router, prefix=settings.API_V1_STR)
 public_router.include_router(org_units_router, prefix=settings.API_V1_STR)
+public_router.include_router(admin_idp_router, prefix=settings.API_V1_STR)
+public_router.include_router(auth_sso_router, prefix=settings.API_V1_STR)
 
 secured_router = APIRouter(dependencies=[Depends(require_authenticated_user)])
 

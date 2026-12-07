@@ -82,8 +82,10 @@ def get_tenant_ddl() -> str:
         type idp_type_enum NOT NULL,
         settings JSONB NOT NULL DEFAULT '{}'::jsonb,
         auto_login_enabled BOOLEAN NOT NULL DEFAULT false,
+        enforce_sso BOOLEAN NOT NULL DEFAULT false,
         is_active BOOLEAN NOT NULL DEFAULT true,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         CHECK (NOT (type = 'standalone' AND auto_login_enabled = true))
     );
     CREATE UNIQUE INDEX IF NOT EXISTS ix_idp_one_autologin ON identity_providers (auto_login_enabled) 
@@ -104,11 +106,12 @@ def get_tenant_ddl() -> str:
     -- fillfactor = 80 reserves 20% page headroom for in-place Heap-Only Tuple (HOT) updates.
     CREATE TABLE IF NOT EXISTS users (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        organisation_unit_id UUID NOT NULL REFERENCES organisation_units(id) ON DELETE RESTRICT,
+        organisation_unit_id UUID REFERENCES organisation_units(id) ON DELETE RESTRICT,
         role_id UUID REFERENCES roles(id) ON DELETE SET NULL,
         name VARCHAR(150) NOT NULL,
         email CITEXT NOT NULL UNIQUE,
         status user_status_enum NOT NULL DEFAULT 'active',
+        onboarding_required BOOLEAN NOT NULL DEFAULT false,
         last_login_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -149,11 +152,12 @@ def get_tenant_ddl() -> str:
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         identity_provider_id UUID NOT NULL REFERENCES identity_providers(id) ON DELETE CASCADE,
         external_group_key VARCHAR(255) NOT NULL,
-        organisation_unit_id UUID NOT NULL REFERENCES organisation_units(id) ON DELETE CASCADE,
+        organisation_unit_id UUID REFERENCES organisation_units(id) ON DELETE CASCADE,
         role_id UUID REFERENCES roles(id) ON DELETE SET NULL,
         priority SMALLINT NOT NULL DEFAULT 100,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        UNIQUE (identity_provider_id, external_group_key)
+        UNIQUE (identity_provider_id, external_group_key),
+        CONSTRAINT chk_group_mappings_target_present CHECK (organisation_unit_id IS NOT NULL OR role_id IS NOT NULL)
     );
     CREATE INDEX IF NOT EXISTS ix_group_mappings_org_unit_id ON group_mappings (organisation_unit_id);
     CREATE INDEX IF NOT EXISTS ix_group_mappings_role_id ON group_mappings (role_id);
@@ -186,6 +190,10 @@ def get_tenant_ddl() -> str:
     VALUES ('0001_initial_schema', 'Initial tenant schema tables, indexes, and constraints')
     ON CONFLICT (version) DO NOTHING;
 
+    INSERT INTO schema_versions (version, description)
+    VALUES ('0002_sso_jit_updates', 'Support SSO JIT onboarding, role-only group mappings, and enforce_sso flag')
+    ON CONFLICT (version) DO NOTHING;
+
     -- 11. AUDIT LOGS
     CREATE TABLE IF NOT EXISTS audit_logs (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -208,6 +216,10 @@ def get_tenant_ddl() -> str:
 
     INSERT INTO migration_history (version)
     VALUES ('001_create_audit_logs')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0002_sso_jit_updates')
     ON CONFLICT (version) DO NOTHING;
     """
 
@@ -240,6 +252,7 @@ async def provision_tenant_and_admin(
                         custom_domain VARCHAR(255) UNIQUE,
                         hosting_mode VARCHAR(32) NOT NULL DEFAULT 'shared',
                         primary_color VARCHAR(32),
+                        secondary_color VARCHAR(32),
                         logo_url VARCHAR(500),
                         status VARCHAR(32) NOT NULL DEFAULT 'active',
                         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -247,6 +260,7 @@ async def provision_tenant_and_admin(
                     );
                     ALTER TABLE public.tenants ADD COLUMN IF NOT EXISTS custom_domain VARCHAR(255) UNIQUE;
                     ALTER TABLE public.tenants ADD COLUMN IF NOT EXISTS primary_color VARCHAR(32);
+                    ALTER TABLE public.tenants ADD COLUMN IF NOT EXISTS secondary_color VARCHAR(32);
                     ALTER TABLE public.tenants ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500);
                 """)
             )

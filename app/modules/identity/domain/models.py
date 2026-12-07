@@ -2,7 +2,16 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    SmallInteger,
+    String,
+    func,
+)
+from sqlalchemy.dialects.postgresql import ENUM as PG_ENUM
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import UserDefinedType
@@ -153,6 +162,9 @@ class Role(TenantBase):
         String(50), nullable=False, server_default=RoleScope.UNIT_AND_BELOW
     )
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_system: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -171,16 +183,33 @@ class IdentityProvider(TenantBase):
         server_default=func.gen_random_uuid(),
     )
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
-    type: Mapped[IdPType] = mapped_column(String(50), nullable=False)
+    type: Mapped[IdPType] = mapped_column(
+        PG_ENUM(
+            IdPType,
+            name="idp_type_enum",
+            create_type=False,
+            values_callable=lambda enum_cls: [e.value for e in enum_cls],
+        ),
+        nullable=False,
+    )
     settings: Mapped[dict[str, Any]] = mapped_column(
         JSONB, server_default="{}", nullable=False
     )
     auto_login_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
+    enforce_sso: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
     )
 
     identities: Mapped[list["UserIdentity"]] = relationship(
@@ -198,10 +227,10 @@ class User(TenantBase):
         primary_key=True,
         server_default=func.gen_random_uuid(),
     )
-    organisation_unit_id: Mapped[uuid.UUID] = mapped_column(
+    organisation_unit_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("organisation_units.id", ondelete="RESTRICT"),
-        nullable=False,
+        nullable=True,
     )
     role_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -211,7 +240,17 @@ class User(TenantBase):
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     status: Mapped[UserStatus] = mapped_column(
-        String(50), server_default=UserStatus.ACTIVE, nullable=False
+        PG_ENUM(
+            UserStatus,
+            name="user_status_enum",
+            create_type=False,
+            values_callable=lambda enum_cls: [e.value for e in enum_cls],
+        ),
+        server_default=UserStatus.ACTIVE.value,
+        nullable=False,
+    )
+    onboarding_required: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
     )
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -306,3 +345,37 @@ class TenantRefreshToken(TenantBase):
     )
 
     user: Mapped[User] = relationship("User", back_populates="refresh_tokens")
+
+
+class GroupMapping(TenantBase):
+    """Maps an external IdP group key to an organisation unit and/or role."""
+
+    __tablename__ = "group_mappings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        server_default=func.gen_random_uuid(),
+    )
+    identity_provider_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("identity_providers.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    external_group_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    organisation_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organisation_units.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    role_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("roles.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    priority: Mapped[int] = mapped_column(
+        SmallInteger, default=100, server_default="100", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

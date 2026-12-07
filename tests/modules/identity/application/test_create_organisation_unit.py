@@ -3,15 +3,15 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.modules.identity.application.create_organisation_unit import (
-    CreateOrganisationUnit,
-)
 from app.modules.identity.application.dtos import CreateOrganisationUnitInput
 from app.modules.identity.application.errors import (
     InvalidHierarchyLevelError,
     OrganisationUnitAlreadyExistsError,
     ParentOrganisationUnitNotFoundError,
     UnitTypeNotFoundError,
+)
+from app.modules.identity.application.organisation_units import (
+    CreateOrganisationUnit,
 )
 from app.modules.identity.domain.enums import AuditAction, AuditTargetType
 from app.modules.identity.domain.models import (

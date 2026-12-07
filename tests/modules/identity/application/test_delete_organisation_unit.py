@@ -4,15 +4,15 @@ from uuid import uuid4
 
 import pytest
 
-from app.modules.identity.application.delete_organisation_unit import (
-    DeleteOrganisationUnit,
-)
 from app.modules.identity.application.dtos import DeleteOrganisationUnitResult
 from app.modules.identity.application.errors import (
     OrganisationUnitHasChildrenError,
     OrganisationUnitHasUsersError,
     OrganisationUnitNotFoundError,
     UnitTypeInUseError,
+)
+from app.modules.identity.application.organisation_units import (
+    DeleteOrganisationUnit,
 )
 from app.modules.identity.domain.enums import AuditAction, AuditTargetType
 from app.modules.identity.domain.models import AuditLog, OrganisationUnit, UnitType

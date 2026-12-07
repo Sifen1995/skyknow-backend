@@ -1,50 +1,86 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import RedirectResponse
 
 from app.composition.identity import (
     TenantContext,
+    get_complete_onboarding_use_case,
+    get_create_identity_provider_use_case,
     get_create_organisation_unit_use_case,
     get_create_unit_type_use_case,
+    get_delete_identity_provider_use_case,
     get_delete_organisation_unit_use_case,
+    get_exchange_oidc_code_use_case,
+    get_handle_oidc_callback_use_case,
+    get_initiate_oidc_login_use_case,
+    get_list_identity_providers_use_case,
     get_list_organisation_units_use_case,
+    get_list_public_sso_providers_use_case,
     get_list_unit_types_use_case,
     get_tenant_context,
     get_tenant_login_use_case,
     get_tenant_logout_use_case,
     get_tenant_refresh_use_case,
+    get_test_oidc_discovery_use_case,
+    get_update_identity_provider_use_case,
     get_update_unit_type_use_case,
 )
-from app.modules.identity.application.create_organisation_unit import (
-    CreateOrganisationUnit,
-)
-from app.modules.identity.application.create_unit_type import CreateUnitType
-from app.modules.identity.application.delete_organisation_unit import (
-    DeleteOrganisationUnit,
+from app.modules.identity.application.auth import (
+    CompleteOnboarding,
+    TenantLogin,
+    TenantLogout,
+    TenantRefreshTokenUseCase,
 )
 from app.modules.identity.application.dtos import (
+    CreateIdentityProviderInput,
     CreateOrganisationUnitInput,
     CreateUnitTypeInput,
+    OIDCSettingsInput,
     TenantLoginRequest,
     TenantLogoutRequest,
     TenantRefreshRequest,
+    UpdateIdentityProviderInput,
     UpdateUnitTypeInput,
 )
-from app.modules.identity.application.list_organisation_units import (
+from app.modules.identity.application.identity_providers import (
+    CreateIdentityProvider,
+    DeleteIdentityProvider,
+    ExchangeOIDCCode,
+    HandleOIDCCallback,
+    InitiateOIDCLogin,
+    ListIdentityProviders,
+    ListPublicSSOProviders,
+    OIDCDiscoveryTester,
+    UpdateIdentityProvider,
+)
+from app.modules.identity.application.organisation_units import (
+    CreateOrganisationUnit,
+    DeleteOrganisationUnit,
     ListOrganisationUnits,
 )
-from app.modules.identity.application.list_unit_types import ListUnitTypes
-from app.modules.identity.application.logout import TenantLogout
-from app.modules.identity.application.refresh_token import TenantRefreshTokenUseCase
-from app.modules.identity.application.tenant_admin_login import TenantLogin
-from app.modules.identity.application.update_unit_type import UpdateUnitType
+from app.modules.identity.application.unit_types import (
+    CreateUnitType,
+    ListUnitTypes,
+    UpdateUnitType,
+)
 from app.modules.identity.interface.schemas import (
     CreateOrganisationUnitRequest,
     CreateUnitTypeRequest,
+    DeleteIdPResponse,
     DeleteOrganisationUnitResponse,
+    IdPCreate,
+    IdPResponse,
+    IdPUpdate,
+    OIDCExchangeRequestBody,
+    OIDCExchangeResponse,
+    OIDCTestRequest,
+    OIDCTestResponse,
+    OnboardingRequestBody,
     OrganisationUnitDetailResponse,
     OrganisationUnitResponse,
+    PublicSSOProviderResponse,
     TenantLoginRequestBody,
     TenantLoginResponse,
     TenantLogoutRequestBody,
@@ -58,6 +94,7 @@ from app.modules.identity.interface.schemas import (
 from app.routers.security import (
     AuthenticatedUser,
     require_authenticated_user,
+    require_tenant_admin,
     require_trusted_origin,
 )
 
@@ -569,7 +606,7 @@ async def list_organisation_units_identity_alias(
 )
 async def create_org_unit(
     payload: CreateOrganisationUnitRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         CreateOrganisationUnit, Depends(get_create_organisation_unit_use_case)
@@ -587,7 +624,7 @@ async def create_org_unit(
 )
 async def create_organization_units_top_alias(
     payload: CreateOrganisationUnitRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         CreateOrganisationUnit, Depends(get_create_organisation_unit_use_case)
@@ -605,7 +642,7 @@ async def create_organization_units_top_alias(
 )
 async def create_org_units_identity_alias(
     payload: CreateOrganisationUnitRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         CreateOrganisationUnit, Depends(get_create_organisation_unit_use_case)
@@ -637,7 +674,7 @@ async def create_org_units_identity_alias(
 )
 async def delete_org_unit(
     unit_id: UUID,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         DeleteOrganisationUnit, Depends(get_delete_organisation_unit_use_case)
@@ -663,7 +700,7 @@ async def delete_org_unit(
 )
 async def delete_organization_units_top_alias(
     unit_id: UUID,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         DeleteOrganisationUnit, Depends(get_delete_organisation_unit_use_case)
@@ -680,7 +717,7 @@ async def delete_organization_units_top_alias(
 )
 async def delete_org_units_identity_alias(
     unit_id: UUID,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         DeleteOrganisationUnit, Depends(get_delete_organisation_unit_use_case)
@@ -697,10 +734,377 @@ async def delete_org_units_identity_alias(
 )
 async def delete_organisation_units_identity_alias(
     unit_id: UUID,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         DeleteOrganisationUnit, Depends(get_delete_organisation_unit_use_case)
     ],
 ) -> DeleteOrganisationUnitResponse:
     return await delete_org_unit(unit_id, current_user, ctx, use_case)
+
+
+admin_idp_router = APIRouter(
+    prefix="/admin/identity-providers",
+    tags=["Admin Identity Providers"],
+)
+
+
+@admin_idp_router.get(
+    "",
+    response_model=list[IdPResponse],
+    summary="List Identity Providers",
+    description=(
+        "Lists all configured identity providers in the active tenant schema. "
+        "Any stored client secrets are masked and exposed only via `has_client_secret`."
+    ),
+    responses={
+        401: {"description": "Authentication required or invalid token."},
+        403: {"description": "Tenant inactive."},
+        404: {"description": "Tenant schema not found."},
+    },
+)
+async def list_identity_providers(
+    _current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[
+        ListIdentityProviders, Depends(get_list_identity_providers_use_case)
+    ],
+) -> list[IdPResponse]:
+    providers = await use_case.execute()
+    return [IdPResponse.model_validate(provider) for provider in providers]
+
+
+@admin_idp_router.post(
+    "",
+    response_model=IdPResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create Identity Provider",
+    description=(
+        "Creates a new OIDC identity provider in the active tenant schema. "
+        "Any provided `client_secret` is encrypted before storage and masked in the response."
+    ),
+    dependencies=[Depends(require_trusted_origin)],
+    responses={
+        201: {"description": "Identity provider created successfully."},
+        401: {"description": "Authentication required or invalid token."},
+        403: {"description": "Untrusted request origin or tenant inactive."},
+        404: {"description": "Tenant schema not found."},
+        409: {"description": "An identity provider with this name already exists."},
+        422: {"description": "Validation error on request payload."},
+    },
+)
+async def create_identity_provider(
+    payload: IdPCreate,
+    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[
+        CreateIdentityProvider, Depends(get_create_identity_provider_use_case)
+    ],
+) -> IdPResponse:
+    dto_input = CreateIdentityProviderInput(
+        name=payload.name,
+        type=payload.type,
+        settings=OIDCSettingsInput(
+            issuer_url=str(payload.settings.issuer_url),
+            client_id=payload.settings.client_id,
+            client_secret=payload.settings.client_secret,
+            scopes=payload.settings.scopes,
+            groups_claim=payload.settings.groups_claim,
+        ),
+        auto_login_enabled=payload.auto_login_enabled,
+        is_active=payload.is_active,
+        enforce_sso=payload.enforce_sso,
+    )
+    created = await use_case.execute(
+        dto_input,
+        actor_admin_id=UUID(current_user.user_id),
+    )
+    return IdPResponse.model_validate(created)
+
+
+@admin_idp_router.post(
+    "/test-oidc",
+    response_model=OIDCTestResponse,
+    summary="Test OIDC Discovery",
+    description=(
+        "Fetches `/.well-known/openid-configuration` from the provided issuer URL "
+        "and verifies that required OIDC endpoints (`authorization_endpoint`, `token_endpoint`, `jwks_uri`) are present."
+    ),
+    dependencies=[Depends(require_trusted_origin)],
+    responses={
+        200: {"description": "OIDC discovery test result."},
+        401: {"description": "Authentication required or invalid token."},
+        403: {"description": "Untrusted request origin or tenant inactive."},
+        404: {"description": "Tenant schema not found."},
+        422: {"description": "Validation error on issuer URL."},
+    },
+)
+async def test_oidc_discovery(
+    payload: OIDCTestRequest,
+    _current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[OIDCDiscoveryTester, Depends(get_test_oidc_discovery_use_case)],
+) -> OIDCTestResponse:
+    result = await use_case.test_oidc_discovery(str(payload.issuer_url))
+    return OIDCTestResponse.model_validate(result)
+
+
+@admin_idp_router.patch(
+    "/{idp_id}",
+    response_model=IdPResponse,
+    summary="Update Identity Provider",
+    description=(
+        "Partially updates an identity provider configuration. "
+        "If `settings.client_secret` is omitted or null, the existing encrypted secret is preserved."
+    ),
+    dependencies=[Depends(require_trusted_origin)],
+    responses={
+        200: {"description": "Identity provider updated successfully."},
+        401: {"description": "Authentication required or invalid token."},
+        403: {"description": "Untrusted request origin or tenant inactive."},
+        404: {"description": "Identity provider or tenant schema not found."},
+        409: {"description": "An identity provider with this name already exists."},
+        422: {"description": "Validation error on request payload."},
+    },
+)
+async def update_identity_provider(
+    idp_id: UUID,
+    payload: IdPUpdate,
+    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[
+        UpdateIdentityProvider, Depends(get_update_identity_provider_use_case)
+    ],
+) -> IdPResponse:
+    settings_input = (
+        OIDCSettingsInput(
+            issuer_url=str(payload.settings.issuer_url),
+            client_id=payload.settings.client_id,
+            client_secret=payload.settings.client_secret,
+            scopes=payload.settings.scopes,
+            groups_claim=payload.settings.groups_claim,
+        )
+        if payload.settings is not None
+        else None
+    )
+    dto_input = UpdateIdentityProviderInput(
+        name=payload.name,
+        settings=settings_input,
+        auto_login_enabled=payload.auto_login_enabled,
+        is_active=payload.is_active,
+        enforce_sso=payload.enforce_sso,
+    )
+    updated = await use_case.execute(
+        idp_id,
+        dto_input,
+        actor_admin_id=UUID(current_user.user_id),
+    )
+    return IdPResponse.model_validate(updated)
+
+
+@admin_idp_router.delete(
+    "/{idp_id}",
+    response_model=DeleteIdPResponse,
+    summary="Delete Identity Provider",
+    description="Deletes a configured identity provider from the active tenant schema.",
+    dependencies=[Depends(require_trusted_origin)],
+    responses={
+        200: {"description": "Identity provider deleted successfully."},
+        401: {"description": "Authentication required or invalid token."},
+        403: {"description": "Untrusted request origin or tenant inactive."},
+        404: {"description": "Identity provider or tenant schema not found."},
+        409: {
+            "description": "Identity provider is in use by existing user identities."
+        },
+        422: {"description": "Built-in standalone provider cannot be deleted."},
+    },
+)
+async def delete_identity_provider(
+    idp_id: UUID,
+    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[
+        DeleteIdentityProvider, Depends(get_delete_identity_provider_use_case)
+    ],
+) -> DeleteIdPResponse:
+    result = await use_case.execute(
+        idp_id,
+        actor_admin_id=UUID(current_user.user_id),
+    )
+    return DeleteIdPResponse.model_validate(result)
+
+
+auth_sso_router = APIRouter(
+    prefix="/auth",
+    tags=["Auth SSO"],
+)
+
+
+@auth_sso_router.get(
+    "/sso-providers",
+    response_model=list[PublicSSOProviderResponse],
+    summary="List Public SSO Providers",
+    description=(
+        "Looks up active identity providers in the active tenant schema and returns "
+        "only public metadata (`id`, `name`, `type`, `auto_login_enabled`, `enforce_sso`)."
+    ),
+    responses={
+        200: {"description": "Active identity providers."},
+        403: {"description": "Tenant inactive."},
+        404: {"description": "Tenant not found."},
+    },
+)
+async def list_public_sso_providers(
+    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[
+        ListPublicSSOProviders, Depends(get_list_public_sso_providers_use_case)
+    ],
+) -> list[PublicSSOProviderResponse]:
+    providers = await use_case.execute()
+    return [PublicSSOProviderResponse.model_validate(p) for p in providers]
+
+
+@auth_sso_router.get(
+    "/oidc/login/{idp_id}",
+    status_code=status.HTTP_302_FOUND,
+    summary="Initiate OIDC Login",
+    description=(
+        "Loads the active OIDC identity provider for the tenant, fetches its authorization_endpoint "
+        "via OIDC discovery, generates CSRF state & replay-protection nonce, stores them in Redis, "
+        "and returns a 302 Redirect to the IdP's authorization endpoint."
+    ),
+    responses={
+        302: {"description": "Redirect to Identity Provider authorization endpoint."},
+        403: {"description": "Tenant inactive."},
+        404: {"description": "Tenant or active identity provider not found."},
+        422: {"description": "Provider is not OIDC or discovery failed."},
+    },
+)
+async def initiate_oidc_login(
+    idp_id: UUID,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[InitiateOIDCLogin, Depends(get_initiate_oidc_login_use_case)],
+) -> RedirectResponse:
+    redirect_url = await use_case.execute(idp_id=idp_id, tenant_slug=ctx.subdomain)
+    return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+
+
+@auth_sso_router.get(
+    "/oidc/callback",
+    status_code=status.HTTP_302_FOUND,
+    summary="OIDC Authorization Code Callback",
+    description=(
+        "Consumes the one-time Redis state, activates the tenant schema from trusted state, "
+        "exchanges the authorization code for tokens, verifies the ID token signature & claims (RS256/ES256), "
+        "JIT-provisions/links the user, stores a 60s one-time exchange code in Redis, and redirects to the frontend."
+    ),
+    responses={
+        302: {
+            "description": "Redirect to frontend SSO callback with one-time exchange code."
+        },
+        401: {
+            "description": "Invalid/expired state, token exchange failure, or ID token verification failure."
+        },
+        403: {"description": "Tenant inactive or user account disabled."},
+        404: {"description": "Tenant or active identity provider not found."},
+        422: {
+            "description": "Missing code/state query parameters or invalid IdP configuration."
+        },
+    },
+)
+async def oidc_callback(
+    code: Annotated[str, Query(min_length=1)],
+    state: Annotated[str, Query(min_length=1)],
+    use_case: Annotated[HandleOIDCCallback, Depends(get_handle_oidc_callback_use_case)],
+) -> RedirectResponse:
+    redirect_url = await use_case.execute(code=code, state=state)
+    return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+
+
+@auth_sso_router.post(
+    "/oidc/exchange",
+    response_model=OIDCExchangeResponse,
+    summary="Exchange OIDC One-Time Code",
+    description=(
+        "Atomically consumes a one-time OIDC exchange code from Redis, activates the tenant schema, "
+        "and issues SkyKnow access & refresh tokens matching standalone login plus onboarding_required."
+    ),
+    responses={
+        200: {"description": "Session tokens issued."},
+        400: {"description": "Exchange code is invalid or expired."},
+        403: {"description": "Tenant inactive or user account disabled."},
+        404: {"description": "Tenant not found."},
+        422: {"description": "Validation error on request payload."},
+    },
+)
+async def oidc_exchange(
+    payload: OIDCExchangeRequestBody,
+    use_case: Annotated[ExchangeOIDCCode, Depends(get_exchange_oidc_code_use_case)],
+) -> OIDCExchangeResponse:
+    result = await use_case.execute(code=payload.code)
+    login_result = result.login_result
+    return OIDCExchangeResponse(
+        access_token=login_result.access_token,
+        refresh_token=login_result.refresh_token,
+        family_id=login_result.family_id,
+        current_generation=login_result.current_generation,
+        token_type="bearer",
+        expires_in=login_result.expires_in,
+        user=TenantUserProfileResponse(
+            id=login_result.user.id,
+            name=login_result.user.name,
+            email=login_result.user.email,
+            role=login_result.user.role,
+            organisation_unit_id=login_result.user.organisation_unit_id,
+            status=login_result.user.status,
+            is_admin=login_result.user.is_admin,
+        ),
+        onboarding_required=result.onboarding_required,
+    )
+
+
+@auth_sso_router.post(
+    "/onboarding",
+    response_model=OIDCExchangeResponse,
+    summary="Complete User Onboarding",
+    description=(
+        "Assigns the authenticated user's organisation unit during first-time SSO onboarding, "
+        "marks onboarding_required as false, and returns freshly minted session tokens."
+    ),
+    responses={
+        200: {"description": "Onboarding completed and fresh session tokens issued."},
+        401: {"description": "Authentication required or invalid token."},
+        403: {"description": "Onboarding already completed or user/tenant disabled."},
+        404: {"description": "Organisation unit or tenant not found."},
+        422: {"description": "Validation error on request payload."},
+    },
+)
+async def complete_onboarding(
+    payload: OnboardingRequestBody,
+    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[CompleteOnboarding, Depends(get_complete_onboarding_use_case)],
+) -> OIDCExchangeResponse:
+    login_result = await use_case.execute(
+        user_id=UUID(current_user.user_id),
+        organisation_unit_id=payload.organisation_unit_id,
+        subdomain=ctx.subdomain,
+    )
+    return OIDCExchangeResponse(
+        access_token=login_result.access_token,
+        refresh_token=login_result.refresh_token,
+        family_id=login_result.family_id,
+        current_generation=login_result.current_generation,
+        token_type="bearer",
+        expires_in=login_result.expires_in,
+        user=TenantUserProfileResponse(
+            id=login_result.user.id,
+            name=login_result.user.name,
+            email=login_result.user.email,
+            role=login_result.user.role,
+            organisation_unit_id=login_result.user.organisation_unit_id,
+            status=login_result.user.status,
+            is_admin=login_result.user.is_admin,
+        ),
+        onboarding_required=False,
+    )

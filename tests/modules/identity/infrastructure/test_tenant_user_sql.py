@@ -8,7 +8,7 @@ from app.modules.identity.domain.models import (
     User,
     UserIdentity,
 )
-from app.modules.identity.infrastructure.tenant_user_sql import (
+from app.modules.identity.infrastructure.auth import (
     SqlAlchemyTenantIdentityRepository,
     SqlAlchemyTenantUserRepository,
 )

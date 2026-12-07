@@ -55,16 +55,28 @@ class PostgresTenantSchemaProvisioner(TenantSchemaProvisioner):
                 text(f'SET search_path TO "{schema_name}", public')
             )
 
-            # 3. Seed Default Role: admin (company scope)
-            role_id = uuid.uuid4()
-            await self._session.execute(
-                text("""
-                    INSERT INTO roles (id, name, scope, description) 
-                    VALUES (:id, 'admin', 'company', 'Full Platform Administrator')
-                    ON CONFLICT (name, scope) DO NOTHING
-                """),
-                {"id": role_id},
-            )
+            # 3. Seed Default System Roles (viewer, author, reviewer, publisher, admin)
+            default_roles = [
+                ("viewer", "own_unit", "Read-Only Viewer"),
+                ("author", "own_unit", "Content Author"),
+                ("reviewer", "unit_and_below", "Content Reviewer"),
+                ("publisher", "unit_and_below", "Content Publisher"),
+                ("admin", "company", "Full Platform Administrator"),
+            ]
+            for role_name, role_scope, role_desc in default_roles:
+                await self._session.execute(
+                    text("""
+                        INSERT INTO roles (id, name, scope, description, is_system)
+                        VALUES (:id, :name, :scope, :description, true)
+                        ON CONFLICT (name, scope) DO NOTHING
+                    """),
+                    {
+                        "id": uuid.uuid4(),
+                        "name": role_name,
+                        "scope": role_scope,
+                        "description": role_desc,
+                    },
+                )
             role_result = await self._session.execute(
                 text("SELECT id FROM roles WHERE name = 'admin' AND scope = 'company'")
             )

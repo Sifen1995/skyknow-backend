@@ -99,3 +99,52 @@ class UnitTypeInUseError(OrganisationUnitError):
 class InvalidHierarchyLevelError(OrganisationUnitError):
     status_code = 422
     code = "invalid_hierarchy_level"
+
+
+class IdentityProviderError(ApplicationError):
+    pass
+
+
+class IdentityProviderAlreadyExistsError(IdentityProviderError):
+    status_code = 409
+    code = "identity_provider_already_exists"
+
+
+class IdentityProviderNotFoundError(IdentityProviderError):
+    status_code = 404
+    code = "identity_provider_not_found"
+
+
+class IdentityProviderInUseError(IdentityProviderError):
+    status_code = 409
+    code = "identity_provider_in_use"
+
+
+class AutoLoginConflictError(IdentityProviderError):
+    status_code = 409
+    code = "auto_login_already_enabled"
+
+
+class InvalidIdentityProviderDataError(IdentityProviderError):
+    status_code = 422
+    code = "invalid_identity_provider_data"
+
+
+class OIDCCallbackError(IdentityProviderError):
+    status_code = 401
+    code = "oidc_authentication_failed"
+
+
+class OIDCExchangeError(IdentityProviderError):
+    status_code = 400
+    code = "oidc_exchange_invalid"
+
+
+class OnboardingAlreadyCompletedError(TenantAuthError):
+    status_code = 403
+    code = "onboarding_already_completed"
+
+
+class SystemRoleNotFoundError(IdentityProviderError):
+    status_code = 500
+    code = "system_role_missing"

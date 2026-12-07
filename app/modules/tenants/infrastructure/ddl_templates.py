@@ -18,7 +18,7 @@ def get_tenant_schema_ddl() -> str:
     DO $$ BEGIN
         CREATE TYPE idp_type_enum AS ENUM ('oidc', 'saml', 'ldap', 'standalone');
         CREATE TYPE user_status_enum AS ENUM ('pending', 'active', 'disabled');
-        CREATE TYPE system_role_enum AS ENUM ('author', 'reviewer', 'publisher', 'admin');
+        CREATE TYPE system_role_enum AS ENUM ('viewer', 'author', 'reviewer', 'publisher', 'admin');
         CREATE TYPE role_scope_enum AS ENUM ('own_unit', 'unit_and_below', 'company');
     EXCEPTION
         WHEN duplicate_object THEN null;
@@ -56,8 +56,10 @@ def get_tenant_schema_ddl() -> str:
         type idp_type_enum NOT NULL,
         settings JSONB NOT NULL DEFAULT '{}'::jsonb,
         auto_login_enabled BOOLEAN NOT NULL DEFAULT false,
+        enforce_sso BOOLEAN NOT NULL DEFAULT false,
         is_active BOOLEAN NOT NULL DEFAULT true,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         CHECK (NOT (type = 'standalone' AND auto_login_enabled = true))
     );
     CREATE UNIQUE INDEX IF NOT EXISTS ix_idp_one_autologin ON identity_providers (auto_login_enabled) 
@@ -70,6 +72,7 @@ def get_tenant_schema_ddl() -> str:
         name system_role_enum NOT NULL,
         scope role_scope_enum NOT NULL DEFAULT 'unit_and_below',
         description VARCHAR(255),
+        is_system BOOLEAN NOT NULL DEFAULT false,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         UNIQUE (name, scope)
     );
@@ -78,11 +81,12 @@ def get_tenant_schema_ddl() -> str:
     -- fillfactor = 80 reserves 20% page headroom for in-place Heap-Only Tuple (HOT) updates.
     CREATE TABLE IF NOT EXISTS users (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        organisation_unit_id UUID NOT NULL REFERENCES organisation_units(id) ON DELETE RESTRICT,
+        organisation_unit_id UUID REFERENCES organisation_units(id) ON DELETE RESTRICT,
         role_id UUID REFERENCES roles(id) ON DELETE SET NULL,
         name VARCHAR(150) NOT NULL,
         email CITEXT NOT NULL UNIQUE,
         status user_status_enum NOT NULL DEFAULT 'active',
+        onboarding_required BOOLEAN NOT NULL DEFAULT false,
         last_login_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -123,11 +127,12 @@ def get_tenant_schema_ddl() -> str:
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         identity_provider_id UUID NOT NULL REFERENCES identity_providers(id) ON DELETE CASCADE,
         external_group_key VARCHAR(255) NOT NULL,
-        organisation_unit_id UUID NOT NULL REFERENCES organisation_units(id) ON DELETE CASCADE,
+        organisation_unit_id UUID REFERENCES organisation_units(id) ON DELETE CASCADE,
         role_id UUID REFERENCES roles(id) ON DELETE SET NULL,
         priority SMALLINT NOT NULL DEFAULT 100,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        UNIQUE (identity_provider_id, external_group_key)
+        UNIQUE (identity_provider_id, external_group_key),
+        CONSTRAINT chk_group_mappings_target_present CHECK (organisation_unit_id IS NOT NULL OR role_id IS NOT NULL)
     );
     CREATE INDEX IF NOT EXISTS ix_group_mappings_org_unit_id ON group_mappings (organisation_unit_id);
     CREATE INDEX IF NOT EXISTS ix_group_mappings_role_id ON group_mappings (role_id);
@@ -160,6 +165,14 @@ def get_tenant_schema_ddl() -> str:
     VALUES ('0001_initial_schema', 'Initial tenant schema tables, indexes, and constraints')
     ON CONFLICT (version) DO NOTHING;
 
+    INSERT INTO schema_versions (version, description)
+    VALUES ('0002_sso_jit_updates', 'Support SSO JIT onboarding, role-only group mappings, and enforce_sso flag')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO schema_versions (version, description)
+    VALUES ('0003_system_roles_viewer', 'Add is_system to roles and seed default system roles including viewer')
+    ON CONFLICT (version) DO NOTHING;
+
     -- 11. AUDIT LOGS
     CREATE TABLE IF NOT EXISTS audit_logs (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -182,5 +195,13 @@ def get_tenant_schema_ddl() -> str:
 
     INSERT INTO migration_history (version)
     VALUES ('001_create_audit_logs')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0002_sso_jit_updates')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0003_system_roles_viewer')
     ON CONFLICT (version) DO NOTHING;
     """
