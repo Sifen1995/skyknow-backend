@@ -30,3 +30,8 @@ dist/
 # Local editor and operating system files
 .idea/
 .DS_Store
+
+
+# Dynamic tenant upload assets
+assets/tenants/*
+!assets/tenants/.gitkeep
