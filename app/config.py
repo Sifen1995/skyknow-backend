@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "text-embedding-3-small"
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+    GEMINI_CHAT_MODEL: str = "gemini-3.5-flash-lite"
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_EMBEDDING_MODEL: str = "nomic-embed-text"
     EMBEDDING_DIMS: int = 1536
     AI_DEFAULT_MODEL: str = "gpt-4o-mini"
     GEMINI_API_KEY: SecretStr | None = None
@@ -33,6 +36,7 @@ class Settings(BaseSettings):
     # Assets & Static File Storage (served by Nginx)
     ASSETS_STORAGE_DIR: str = "/var/www/skyknow/assets"
     ASSETS_PUBLIC_URL_PREFIX: str = "/assets"
+    INGESTION_STAGING_DIR: str = "/var/www/skyknow/assets/ingestion_staging"
 
     # Use exact origins, including scheme and port. Set this in your environment.
     CORS_ALLOWED_ORIGINS: list[str] = []

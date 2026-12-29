@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import UserDefinedType
 
-from app.core.base import TenantBase
+from app.core.base import Base, TenantBase
 from app.modules.identity.domain.enums import (
     IdPType,
     RoleScope,
@@ -131,16 +131,39 @@ class AuditLog(TenantBase):
         primary_key=True,
         server_default=func.gen_random_uuid(),
     )
-    tenant_admin_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+    tenant_admin_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
     )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    actor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    actor_role: Mapped[str | None] = mapped_column(String(100), nullable=True)
     action: Mapped[str] = mapped_column(String(100), nullable=False)
-    target_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    target_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     target_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
+    resource_type: Mapped[str] = mapped_column(
+        String(64), nullable=False, server_default="unknown"
+    )
+    resource_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    organisation_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default="success"
+    )
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String, nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     audit_metadata: Mapped[dict[str, Any]] = mapped_column(
         "metadata", JSONB, server_default="{}", nullable=False
+    )
+    details: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, server_default="{}", nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -170,6 +193,45 @@ class Role(TenantBase):
     )
 
     users: Mapped[list["User"]] = relationship("User", back_populates="role")
+    role_permissions: Mapped[list["RolePermission"]] = relationship(
+        "RolePermission",
+        back_populates="role",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class PublicPermission(Base):
+    """Global permission catalog in public.permissions."""
+
+    __tablename__ = "permissions"
+    __table_args__ = {"schema": "public"}  # noqa: RUF012
+
+    code: Mapped[str] = mapped_column(String(100), primary_key=True)
+    module: Mapped[str] = mapped_column(String(50), nullable=False)
+    description: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
+class RolePermission(TenantBase):
+    """Join table linking tenant roles to public.permissions."""
+
+    __tablename__ = "role_permissions"
+
+    role_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("roles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    permission_code: Mapped[str] = mapped_column(
+        String(100),
+        ForeignKey("public.permissions.code", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    role: Mapped["Role"] = relationship("Role", back_populates="role_permissions")
 
 
 class IdentityProvider(TenantBase):

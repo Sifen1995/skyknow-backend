@@ -118,6 +118,10 @@ class TenantRoleRepository(Protocol):
         """Fetch all roles for a tenant, caching them in Redis."""
         ...
 
+    async def get_permissions_for_role(self, role_id: UUID) -> set[str]:
+        """Fetch effective permission codes assigned to role_id in the tenant schema."""
+        ...
+
 
 class OrganisationUnitRepository(Protocol):
     """Port for organisation unit and unit type querying/persistence."""
@@ -365,4 +369,71 @@ class OIDCProvisioningPort(Protocol):
         groups: list[str],
     ) -> User:
         """Atomically link or JIT-provision a tenant user from verified OIDC claims."""
+        ...
+
+
+class OrgUnitScopePort(Protocol):
+    """Port for tree-aware org unit scope resolution and unit-type capability checks."""
+
+    async def get_accessible_org_unit_ids(
+        self, role_name: str, user_org_unit_id: UUID | None
+    ) -> set[UUID] | None:
+        """Return None for tenant-wide access, or the allowed org unit IDs in the subtree."""
+        ...
+
+    async def check_unit_type_capability(
+        self, target_org_unit_id: UUID, required_capability: str
+    ) -> bool:
+        """Return whether the target org unit's unit_type enables required_capability."""
+        ...
+
+
+@dataclass(frozen=True)
+class PermissionCatalogRecord:
+    code: str
+    module: str
+    description: str
+
+
+@dataclass(frozen=True)
+class RoleWithPermissionsRecord:
+    id: UUID
+    name: str
+    scope: str
+    description: str | None
+    is_system: bool
+    permissions: list[str]
+
+
+class RolePermissionRepository(Protocol):
+    """Port for reading public.permissions and managing tenant role_permissions."""
+
+    async def list_public_permissions(self) -> list[PermissionCatalogRecord]:
+        """List all master permissions from public.permissions."""
+        ...
+
+    async def get_existing_permission_codes(self, codes: list[str]) -> set[str]:
+        """Return the subset of codes that exist in public.permissions."""
+        ...
+
+    async def list_roles_with_permissions(self) -> list[RoleWithPermissionsRecord]:
+        """List all tenant roles along with their assigned permission codes."""
+        ...
+
+    async def get_role_with_permissions(
+        self, role_id: UUID
+    ) -> RoleWithPermissionsRecord | None:
+        """Fetch a single tenant role along with its assigned permission codes."""
+        ...
+
+    async def assign_permissions(self, role_id: UUID, codes: list[str]) -> None:
+        """Insert permission codes for a role (ON CONFLICT DO NOTHING)."""
+        ...
+
+    async def revoke_permission(self, role_id: UUID, permission_code: str) -> None:
+        """Remove a single permission code from a role."""
+        ...
+
+    async def replace_permissions(self, role_id: UUID, codes: list[str]) -> None:
+        """Atomically replace all permission codes assigned to a role."""
         ...

@@ -148,3 +148,18 @@ class OnboardingAlreadyCompletedError(TenantAuthError):
 class SystemRoleNotFoundError(IdentityProviderError):
     status_code = 500
     code = "system_role_missing"
+
+
+class RoleNotFoundError(TenantAuthError):
+    status_code = 404
+    code = "role_not_found"
+
+
+class InvalidPermissionCodeError(ApplicationError):
+    status_code = 400
+    code = "invalid_permission_code"
+
+
+class SystemAdminRoleProtectedError(TenantAuthError):
+    status_code = 403
+    code = "system_admin_role_protected"

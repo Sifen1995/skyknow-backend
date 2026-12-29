@@ -5,23 +5,28 @@ from uuid import UUID
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
-from sqlalchemy import cast, select, update
+from sqlalchemy import cast, delete, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.types import String
 
 from app.core.errors import ApplicationError
 from app.modules.identity.domain.enums import IdPType
 from app.modules.identity.domain.models import (
     IdentityProvider,
+    PublicPermission,
     Role,
+    RolePermission,
     TenantRefreshToken,
     User,
     UserIdentity,
 )
 from app.modules.identity.domain.repository import (
+    PermissionCatalogRecord,
     RoleRecord,
+    RoleWithPermissionsRecord,
     TenantRefreshTokenRecord,
 )
 
@@ -147,9 +152,9 @@ class SqlAlchemyTenantRefreshTokenRepository:
             await self._session.flush()
         except IntegrityError as exc:
             logger.error(
-                "Failed to store refresh token for user %s: %s",
+                "Failed to store session record for user %s (error=%s)",
                 user_id,
-                exc,
+                type(exc).__name__,
             )
             raise TenantRefreshTokenStoreError(
                 "Could not store refresh token — database rejected the write."
@@ -343,3 +348,114 @@ class CachedTenantRoleRepository:
             )
 
         return records
+
+    async def get_permissions_for_role(self, role_id: UUID) -> set[str]:
+        """Load effective permission codes directly from <tenant>.role_permissions."""
+        result = await self._session.execute(
+            select(RolePermission.permission_code).where(
+                RolePermission.role_id == role_id
+            )
+        )
+        return {str(code) for code in result.scalars().all()}
+
+
+class SqlAlchemyRolePermissionRepository:
+    """SQLAlchemy adapter for public.permissions and <tenant>.role_permissions."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def list_public_permissions(self) -> list[PermissionCatalogRecord]:
+        result = await self._session.execute(
+            select(PublicPermission).order_by(
+                PublicPermission.module.asc(), PublicPermission.code.asc()
+            )
+        )
+        return [
+            PermissionCatalogRecord(
+                code=p.code,
+                module=p.module,
+                description=p.description,
+            )
+            for p in result.scalars().all()
+        ]
+
+    async def get_existing_permission_codes(self, codes: list[str]) -> set[str]:
+        if not codes:
+            return set()
+        result = await self._session.execute(
+            select(PublicPermission.code).where(PublicPermission.code.in_(codes))
+        )
+        return {str(c) for c in result.scalars().all()}
+
+    @staticmethod
+    def _to_role_record(role: Role) -> RoleWithPermissionsRecord:
+        role_name = role.name.value if hasattr(role.name, "value") else str(role.name)
+        role_scope = (
+            role.scope.value if hasattr(role.scope, "value") else str(role.scope)
+        )
+        perms = sorted(rp.permission_code for rp in role.role_permissions)
+        return RoleWithPermissionsRecord(
+            id=role.id,
+            name=role_name,
+            scope=role_scope,
+            description=role.description,
+            is_system=bool(role.is_system),
+            permissions=perms,
+        )
+
+    async def list_roles_with_permissions(self) -> list[RoleWithPermissionsRecord]:
+        result = await self._session.execute(
+            select(Role)
+            .options(selectinload(Role.role_permissions))
+            .order_by(Role.name.asc())
+        )
+        return [self._to_role_record(r) for r in result.scalars().unique().all()]
+
+    async def get_role_with_permissions(
+        self, role_id: UUID
+    ) -> RoleWithPermissionsRecord | None:
+        result = await self._session.execute(
+            select(Role)
+            .options(selectinload(Role.role_permissions))
+            .where(Role.id == role_id)
+        )
+        role = result.scalar_one_or_none()
+        if role is None:
+            return None
+        return self._to_role_record(role)
+
+    async def assign_permissions(self, role_id: UUID, codes: list[str]) -> None:
+        if not codes:
+            return
+        stmt = (
+            pg_insert(RolePermission)
+            .values([{"role_id": role_id, "permission_code": code} for code in codes])
+            .on_conflict_do_nothing(index_elements=["role_id", "permission_code"])
+        )
+        await self._session.execute(stmt)
+        await self._session.flush()
+
+    async def revoke_permission(self, role_id: UUID, permission_code: str) -> None:
+        await self._session.execute(
+            delete(RolePermission).where(
+                RolePermission.role_id == role_id,
+                RolePermission.permission_code == permission_code,
+            )
+        )
+        await self._session.flush()
+
+    async def replace_permissions(self, role_id: UUID, codes: list[str]) -> None:
+        await self._session.execute(
+            delete(RolePermission).where(RolePermission.role_id == role_id)
+        )
+        if codes:
+            stmt = (
+                pg_insert(RolePermission)
+                .values(
+                    [{"role_id": role_id, "permission_code": code} for code in codes]
+                )
+                .on_conflict_do_nothing(index_elements=["role_id", "permission_code"])
+            )
+            await self._session.execute(stmt)
+        await self._session.flush()

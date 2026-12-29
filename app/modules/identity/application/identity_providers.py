@@ -654,9 +654,15 @@ class HandleOIDCCallback:
                 "ID token is missing required 'sub' or 'email' claim."
             )
 
-        raw_groups = claims.get(groups_claim, [])
+        raw_groups = claims.get(groups_claim)
+        if raw_groups is None:
+            raw_groups = claims.get("groups")
+        if raw_groups is None:
+            raw_groups = claims.get("roles")
         if isinstance(raw_groups, list):
-            groups = [str(g) for g in raw_groups if g is not None]
+            groups = [
+                str(g).strip() for g in raw_groups if g is not None and str(g).strip()
+            ]
         elif isinstance(raw_groups, str) and raw_groups.strip():
             groups = [raw_groups.strip()]
         else:

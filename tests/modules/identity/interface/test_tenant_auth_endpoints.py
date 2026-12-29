@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -25,6 +26,12 @@ from app.modules.identity.application.errors import (
     TenantUserDisabledError,
 )
 from app.routers.security import require_trusted_origin
+
+
+@pytest.fixture(autouse=True)
+def _mock_audit_events() -> object:
+    with patch("app.routers.identity.record_audit_event", new=AsyncMock()):
+        yield
 
 
 class FakeTenantLogin:

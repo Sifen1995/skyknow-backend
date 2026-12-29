@@ -27,6 +27,7 @@ class TenantUserProfileResponse(BaseModel):
     organisation_unit_id: UUID | None
     status: str
     is_admin: bool = False
+    permissions: list[str] = Field(default_factory=list)
 
 
 class TenantLoginResponse(BaseModel):
@@ -38,6 +39,7 @@ class TenantLoginResponse(BaseModel):
     current_generation: int
     token_type: str = "bearer"
     expires_in: int
+    permissions: list[str] = Field(default_factory=list)
     user: TenantUserProfileResponse
 
 
@@ -60,6 +62,7 @@ class TenantRefreshResponse(BaseModel):
     current_generation: int
     token_type: str = "bearer"
     expires_in: int
+    permissions: list[str] = Field(default_factory=list)
 
 
 class TenantLogoutRequestBody(BaseModel):

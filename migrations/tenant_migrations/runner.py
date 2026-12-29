@@ -81,7 +81,9 @@ async def run_tenant_migrations() -> None:
                 schema_name = generate_schema_name(subdomain)
                 print(f"\n--- Checking tenant: {name} ({schema_name}) ---")
                 try:
-                    await session.execute(text(f'SET search_path TO "{schema_name}"'))
+                    await session.execute(
+                        text(f'SET search_path TO "{schema_name}", public')
+                    )
                     await session.execute(text(ENSURE_HISTORY_TABLE_SQL))
 
                     res = await session.execute(

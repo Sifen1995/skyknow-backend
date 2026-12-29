@@ -1,0 +1,31 @@
+rules:
+  - id: skyknow-no-eval-exec
+    patterns:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+    message: Avoid eval()/exec() due to arbitrary code execution risk.
+    languages: [python]
+    severity: ERROR
+
+  - id: skyknow-sqlalchemy-fstring-text
+    patterns:
+      - pattern: text(f"...")
+    message: >
+      Potential SQL injection: dynamic f-string passed to SQLAlchemy text().
+      Use bound parameters (:param) or validate identifiers strictly before interpolating.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+
+  - id: skyknow-avoid-unsafe-yaml-load
+    pattern: yaml.load($X)
+    message: Use yaml.safe_load() instead of yaml.load() to prevent arbitrary code execution.
+    languages: [python]
+    severity: ERROR
+    metadata:
+      category: security
+      cwe: "CWE-502: Deserialization of Untrusted Data"
+
