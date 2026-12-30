@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -155,6 +155,7 @@ class TenantUserProfile:
     organisation_unit_id: UUID | None
     status: str
     is_admin: bool = False
+    permissions: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -174,6 +175,7 @@ class TenantRefreshResult:
     family_id: UUID
     current_generation: int
     expires_in: int
+    permissions: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -263,3 +265,32 @@ class OIDCExchangeResult:
 class CompleteOnboardingResult:
     organisation_unit_id: UUID
     onboarding_required: bool = False
+
+
+@dataclass(frozen=True)
+class CurrentUserContext:
+    user_id: UUID
+    email: str
+    name: str
+    role_name: str
+    organisation_unit_id: UUID | None
+    onboarding_required: bool
+    status: str
+    permissions: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class PermissionCatalogDTO:
+    code: str
+    module: str
+    description: str
+
+
+@dataclass(frozen=True)
+class RoleWithPermissionsDTO:
+    id: UUID
+    name: str
+    scope: str
+    description: str | None
+    is_system: bool
+    permissions: list[str]

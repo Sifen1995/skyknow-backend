@@ -21,6 +21,7 @@ from app.composition.identity import (
 from app.main import app
 from app.modules.identity.application.dtos import (
     CreateIdentityProviderInput,
+    CurrentUserContext,
     DeleteIdentityProviderResult,
     IdPDetailDTO,
     OIDCExchangeResult,
@@ -39,8 +40,10 @@ from app.modules.identity.application.errors import (
     OnboardingAlreadyCompletedError,
     OrganisationUnitNotFoundError,
 )
+from app.modules.identity.permissions import Permission
 from app.routers.security import (
     AuthenticatedUser,
+    get_current_user,
     require_authenticated_user,
     require_trusted_origin,
 )
@@ -109,6 +112,16 @@ def test_list_identity_providers_endpoint_success() -> None:
     )
     fake_use_case = FakeListIdentityProviders([idp_local, idp_oidc])
 
+    app.dependency_overrides[get_current_user] = lambda: CurrentUserContext(
+        user_id=uuid4(),
+        email="admin@cbe.et",
+        name="Admin User",
+        role_name="admin",
+        organisation_unit_id=None,
+        onboarding_required=False,
+        status="active",
+        permissions=frozenset({p.value for p in Permission}),
+    )
     app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(
         user_id=str(uuid4())
     )
@@ -183,6 +196,16 @@ def test_create_identity_provider_endpoint_success() -> None:
     fake_use_case = FakeCreateIdentityProvider(result=created_dto)
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
+    app.dependency_overrides[get_current_user] = lambda: CurrentUserContext(
+        user_id=actor_id,
+        email="admin@cbe.et",
+        name="Admin User",
+        role_name="admin",
+        organisation_unit_id=None,
+        onboarding_required=False,
+        status="active",
+        permissions=frozenset({p.value for p in Permission}),
+    )
     app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(
         user_id=str(actor_id)
     )
@@ -240,6 +263,16 @@ def test_create_identity_provider_endpoint_conflict_returns_409() -> None:
     )
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
+    app.dependency_overrides[get_current_user] = lambda: CurrentUserContext(
+        user_id=uuid4(),
+        email="admin@cbe.et",
+        name="Admin User",
+        role_name="admin",
+        organisation_unit_id=None,
+        onboarding_required=False,
+        status="active",
+        permissions=frozenset({p.value for p in Permission}),
+    )
     app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(
         user_id=str(uuid4())
     )
@@ -296,6 +329,16 @@ def test_oidc_discovery_endpoint_success() -> None:
     )
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
+    app.dependency_overrides[get_current_user] = lambda: CurrentUserContext(
+        user_id=uuid4(),
+        email="admin@cbe.et",
+        name="Admin User",
+        role_name="admin",
+        organisation_unit_id=None,
+        onboarding_required=False,
+        status="active",
+        permissions=frozenset({p.value for p in Permission}),
+    )
     app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(
         user_id=str(uuid4())
     )
@@ -402,6 +445,16 @@ def test_update_identity_provider_endpoint_success() -> None:
     fake_use_case = FakeUpdateIdentityProvider(result=updated_dto)
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
+    app.dependency_overrides[get_current_user] = lambda: CurrentUserContext(
+        user_id=uuid4(),
+        email="admin@cbe.et",
+        name="Admin User",
+        role_name="admin",
+        organisation_unit_id=None,
+        onboarding_required=False,
+        status="active",
+        permissions=frozenset({p.value for p in Permission}),
+    )
     app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(
         user_id=str(uuid4())
     )
@@ -454,6 +507,16 @@ def test_update_identity_provider_endpoint_not_found_returns_404() -> None:
     )
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
+    app.dependency_overrides[get_current_user] = lambda: CurrentUserContext(
+        user_id=uuid4(),
+        email="admin@cbe.et",
+        name="Admin User",
+        role_name="admin",
+        organisation_unit_id=None,
+        onboarding_required=False,
+        status="active",
+        permissions=frozenset({p.value for p in Permission}),
+    )
     app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(
         user_id=str(uuid4())
     )
@@ -492,6 +555,16 @@ def test_delete_identity_provider_endpoint_success() -> None:
     )
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
+    app.dependency_overrides[get_current_user] = lambda: CurrentUserContext(
+        user_id=uuid4(),
+        email="admin@cbe.et",
+        name="Admin User",
+        role_name="admin",
+        organisation_unit_id=None,
+        onboarding_required=False,
+        status="active",
+        permissions=frozenset({p.value for p in Permission}),
+    )
     app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(
         user_id=str(uuid4())
     )
@@ -530,6 +603,16 @@ def test_delete_identity_provider_endpoint_in_use_returns_409() -> None:
     )
 
     app.dependency_overrides[require_trusted_origin] = lambda: None
+    app.dependency_overrides[get_current_user] = lambda: CurrentUserContext(
+        user_id=uuid4(),
+        email="admin@cbe.et",
+        name="Admin User",
+        role_name="admin",
+        organisation_unit_id=None,
+        onboarding_required=False,
+        status="active",
+        permissions=frozenset({p.value for p in Permission}),
+    )
     app.dependency_overrides[require_authenticated_user] = lambda: AuthenticatedUser(
         user_id=str(uuid4())
     )

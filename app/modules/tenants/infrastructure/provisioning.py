@@ -4,7 +4,9 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.schema import CreateSchema, DropSchema
 
+from app.core.db import set_tenant_search_path, validate_schema_name
 from app.core.security import hash_password
 from app.modules.tenants.application.errors import TenantProvisioningFailedError
 from app.modules.tenants.domain.repository import TenantSchemaProvisioner
@@ -32,15 +34,14 @@ class PostgresTenantSchemaProvisioner(TenantSchemaProvisioner):
 
         try:
             # 1. Create the Schema
-            await self._session.execute(
-                text(f'CREATE SCHEMA IF NOT EXISTS "{schema_name}"')
-            )
+            safe_schema = validate_schema_name(schema_name)
+            await self._session.execute(CreateSchema(safe_schema, if_not_exists=True))
 
             # 2. Execute multi-statement DDL via raw asyncpg driver connection
             conn = await self._session.connection()
             raw_conn = await conn.get_raw_connection()
             ddl_script = (
-                f'SET search_path TO "{schema_name}", public;\n'
+                f'SET search_path TO "{safe_schema}", public;\n'
                 + get_tenant_schema_ddl()
             )
             driver_conn = raw_conn.driver_connection
@@ -51,9 +52,7 @@ class PostgresTenantSchemaProvisioner(TenantSchemaProvisioner):
             await driver_conn.execute(ddl_script)
 
             # Keep search path active for parameterised queries
-            await self._session.execute(
-                text(f'SET search_path TO "{schema_name}", public')
-            )
+            await set_tenant_search_path(self._session, safe_schema)
 
             # 3. Seed Default System Roles (viewer, author, reviewer, publisher, admin)
             default_roles = [
@@ -81,6 +80,43 @@ class PostgresTenantSchemaProvisioner(TenantSchemaProvisioner):
                 text("SELECT id FROM roles WHERE name = 'admin' AND scope = 'company'")
             )
             role_id = role_result.scalar_one()
+
+            # 3b. Seed Default Role Permissions
+            await self._session.execute(
+                text("""
+                    INSERT INTO role_permissions (role_id, permission_code)
+                    SELECT r.id, v.permission_code
+                    FROM roles r
+                    JOIN (
+                        VALUES
+                            ('viewer', 'article:read'),
+                            ('author', 'article:read'),
+                            ('author', 'article:create'),
+                            ('author', 'article:edit'),
+                            ('reviewer', 'article:read'),
+                            ('reviewer', 'article:review'),
+                            ('publisher', 'article:read'),
+                            ('publisher', 'article:publish'),
+                            ('publisher', 'category:manage'),
+                            ('admin', 'article:read'),
+                            ('admin', 'article:create'),
+                            ('admin', 'article:edit'),
+                            ('admin', 'article:review'),
+                            ('admin', 'article:publish'),
+                            ('admin', 'article:delete'),
+                            ('admin', 'category:manage'),
+                            ('admin', 'user:manage'),
+                            ('admin', 'org_unit:manage'),
+                            ('admin', 'idp:manage'),
+                            ('admin', 'role:manage'),
+                            ('admin', 'audit:read')
+                    ) AS v(role_name, permission_code)
+                        ON r.name::text = v.role_name
+                    JOIN public.permissions p
+                        ON p.code = v.permission_code
+                    ON CONFLICT (role_id, permission_code) DO NOTHING
+                """)
+            )
 
             # 4. Seed Unit Type: Headquarters
             unit_type_id = uuid.uuid4()
@@ -186,8 +222,8 @@ class PostgresTenantSchemaProvisioner(TenantSchemaProvisioner):
             await self._session.execute(text("SET search_path TO public"))
 
     async def drop_schema(self, *, subdomain: str) -> None:
-        schema_name = generate_schema_name(subdomain)
+        safe_schema = validate_schema_name(generate_schema_name(subdomain))
         await self._session.execute(text("SET search_path TO public"))
         await self._session.execute(
-            text(f'DROP SCHEMA IF EXISTS "{schema_name}" CASCADE')
+            DropSchema(safe_schema, cascade=True, if_exists=True)
         )

@@ -29,6 +29,11 @@ from app.modules.identity.interface.schemas.organisation_units import (
     OrganisationUnitDetailResponse,
     OrganisationUnitResponse,
 )
+from app.modules.identity.interface.schemas.roles import (
+    PermissionCatalogResponse,
+    RolePermissionsUpdateRequest,
+    RoleWithPermissionsResponse,
+)
 from app.modules.identity.interface.schemas.unit_types import (
     CreateUnitTypeRequest,
     UnitTypeResponse,
@@ -55,7 +60,10 @@ __all__ = [
     "OnboardingResponse",
     "OrganisationUnitDetailResponse",
     "OrganisationUnitResponse",
+    "PermissionCatalogResponse",
     "PublicSSOProviderResponse",
+    "RolePermissionsUpdateRequest",
+    "RoleWithPermissionsResponse",
     "TenantLoginRequestBody",
     "TenantLoginResponse",
     "TenantLogoutRequestBody",

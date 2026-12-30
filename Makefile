@@ -1,4 +1,4 @@
-.PHONY: help dev down build logs migrate migrate-tenants migration seed seed-super-super-admin test test-newman test-api lint clean
+.PHONY: help dev down build logs migrate migrate-tenants migration seed seed-super-super-admin test test-newman test-api lint semgrep clean
 
 # Default target when you just run 'make'
 help:
@@ -17,6 +17,7 @@ help:
 	@echo "  make test-newman  - Run automated Postman integration test suite via Docker"
 	@echo "  make test-api     - Alias for make test-newman"
 	@echo "  make lint         - Run Ruff, Mypy, and import-linter locally"
+	@echo "  make semgrep      - Run Semgrep SAST security scan (local or Docker)"
 	@echo "  make clean        - Remove python cache, build files, and temporary artifacts"
 
 # --- Docker Environment Management ---
@@ -72,6 +73,15 @@ lint:
 	uv run --locked --no-sync ruff format --check .
 	uv run --locked --no-sync mypy app
 	uv run --locked --no-sync lint-imports
+
+semgrep:
+	@if command -v semgrep >/dev/null 2>&1; then \
+		echo "Running Semgrep with local CLI..."; \
+		semgrep scan --config p/python --config p/fastapi --config p/security-audit --config .semgrep.yml app scripts; \
+	else \
+		echo "Running Semgrep via Docker (semgrep/semgrep)..."; \
+		docker run --rm -v "$$(pwd):/src" semgrep/semgrep semgrep scan --config p/python --config p/fastapi --config p/security-audit --config /src/.semgrep.yml /src/app /src/scripts; \
+	fi
 
 # --- Cleanup ---
 clean:

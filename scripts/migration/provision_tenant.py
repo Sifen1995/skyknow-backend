@@ -8,11 +8,13 @@ from pathlib import Path
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.schema import CreateSchema
 
 # Ensure project root is in sys.path when running script directly
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
 
 from app.config import settings
+from app.core.db import set_tenant_search_path, validate_schema_name
 from app.core.security import hash_password
 
 DATABASE_URL = os.getenv("DATABASE_URL", str(settings.DATABASE_URL))
@@ -289,18 +291,19 @@ async def provision_tenant_and_admin(
             )
 
             # 2. Create the Schema
-            await session.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema_name}"'))
+            safe_schema = validate_schema_name(schema_name)
+            await session.execute(CreateSchema(safe_schema, if_not_exists=True))
 
             # 3. Execute the multi-statement DDL via the raw driver connection (Simple Query protocol)
             conn = await session.connection()
             raw_conn = await conn.get_raw_connection()
             ddl_script = (
-                f'SET search_path TO "{schema_name}", public;\n' + get_tenant_ddl()
+                f'SET search_path TO "{safe_schema}", public;\n' + get_tenant_ddl()
             )
             await raw_conn.driver_connection.execute(ddl_script)
 
             # Keep search path set for following session queries
-            await session.execute(text(f'SET search_path TO "{schema_name}", public'))
+            await set_tenant_search_path(session, safe_schema)
 
             # 4. Seed Default Organization Structure: Role, Unit Type, Org Unit
             # -> Create 'admin' role

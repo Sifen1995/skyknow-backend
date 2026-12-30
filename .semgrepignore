@@ -1,0 +1,21 @@
+# Dependencies & virtualenvs
+.venv/
+venv/
+node_modules/
+
+# VCS & caches
+.git/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Generated / non-runtime files
+*.pyc
+*.log
+*.md
+postman/
+tests/
+htmlcov/
+.coverage
+

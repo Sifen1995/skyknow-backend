@@ -1,11 +1,13 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import RedirectResponse
 
+from app.composition.audit import record_audit_event
 from app.composition.identity import (
     TenantContext,
+    get_assign_role_permissions_use_case,
     get_complete_onboarding_use_case,
     get_create_identity_provider_use_case,
     get_create_organisation_unit_use_case,
@@ -17,8 +19,13 @@ from app.composition.identity import (
     get_initiate_oidc_login_use_case,
     get_list_identity_providers_use_case,
     get_list_organisation_units_use_case,
+    get_list_permissions_use_case,
     get_list_public_sso_providers_use_case,
+    get_list_roles_use_case,
     get_list_unit_types_use_case,
+    get_replace_role_permissions_use_case,
+    get_revoke_role_permission_use_case,
+    get_role_use_case,
     get_tenant_context,
     get_tenant_login_use_case,
     get_tenant_logout_use_case,
@@ -37,10 +44,12 @@ from app.modules.identity.application.dtos import (
     CreateIdentityProviderInput,
     CreateOrganisationUnitInput,
     CreateUnitTypeInput,
+    CurrentUserContext,
     OIDCSettingsInput,
     TenantLoginRequest,
     TenantLogoutRequest,
     TenantRefreshRequest,
+    TenantUserProfile,
     UpdateIdentityProviderInput,
     UpdateUnitTypeInput,
 )
@@ -59,6 +68,15 @@ from app.modules.identity.application.organisation_units import (
     CreateOrganisationUnit,
     DeleteOrganisationUnit,
     ListOrganisationUnits,
+)
+from app.modules.identity.application.permissions import Permission
+from app.modules.identity.application.roles import (
+    AssignRolePermissions,
+    GetRole,
+    ListPermissions,
+    ListRoles,
+    ReplaceRolePermissions,
+    RevokeRolePermission,
 )
 from app.modules.identity.application.unit_types import (
     CreateUnitType,
@@ -80,7 +98,10 @@ from app.modules.identity.interface.schemas import (
     OnboardingRequestBody,
     OrganisationUnitDetailResponse,
     OrganisationUnitResponse,
+    PermissionCatalogResponse,
     PublicSSOProviderResponse,
+    RolePermissionsUpdateRequest,
+    RoleWithPermissionsResponse,
     TenantLoginRequestBody,
     TenantLoginResponse,
     TenantLogoutRequestBody,
@@ -94,11 +115,24 @@ from app.modules.identity.interface.schemas import (
 from app.routers.security import (
     AuthenticatedUser,
     require_authenticated_user,
-    require_tenant_admin,
+    require_permission,
     require_trusted_origin,
 )
 
 router = APIRouter(prefix="/identity", tags=["Identity"])
+
+
+def _build_user_profile_response(user: TenantUserProfile) -> TenantUserProfileResponse:
+    return TenantUserProfileResponse(
+        id=user.id,
+        name=user.name,
+        email=user.email,
+        role=user.role,
+        organisation_unit_id=user.organisation_unit_id,
+        status=user.status,
+        is_admin=user.is_admin,
+        permissions=list(user.permissions),
+    )
 
 
 @router.post(
@@ -120,11 +154,36 @@ router = APIRouter(prefix="/identity", tags=["Identity"])
 )
 async def login(
     payload: TenantLoginRequestBody,
+    http_request: Request,
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[TenantLogin, Depends(get_tenant_login_use_case)],
 ) -> TenantLoginResponse:
-    request = TenantLoginRequest(email=str(payload.email), password=payload.password)
-    result = await use_case.execute(request, subdomain=ctx.subdomain)
+    login_req = TenantLoginRequest(email=str(payload.email), password=payload.password)
+    try:
+        result = await use_case.execute(login_req, subdomain=ctx.subdomain)
+    except Exception as exc:
+        await record_audit_event(
+            ctx.session,
+            request=http_request,
+            actor_email=str(payload.email),
+            action="auth.login_failed",
+            resource_type="user",
+            status="failure",
+            details={"reason": type(exc).__name__},
+            commit=True,
+        )
+        raise
+    await record_audit_event(
+        ctx.session,
+        request=http_request,
+        actor=result.user,
+        action="auth.login",
+        resource_type="user",
+        resource_id=result.user.id,
+        organisation_unit_id=result.user.organisation_unit_id,
+        status="success",
+        commit=True,
+    )
     return TenantLoginResponse(
         access_token=result.access_token,
         refresh_token=result.refresh_token,
@@ -132,15 +191,8 @@ async def login(
         current_generation=result.current_generation,
         token_type="bearer",
         expires_in=result.expires_in,
-        user=TenantUserProfileResponse(
-            id=result.user.id,
-            name=result.user.name,
-            email=result.user.email,
-            role=result.user.role,
-            organisation_unit_id=result.user.organisation_unit_id,
-            status=result.user.status,
-            is_admin=result.user.is_admin,
-        ),
+        permissions=list(result.user.permissions),
+        user=_build_user_profile_response(result.user),
     )
 
 
@@ -180,6 +232,7 @@ async def refresh(
         current_generation=result.current_generation,
         token_type="bearer",
         expires_in=result.expires_in,
+        permissions=list(result.permissions),
     )
 
 
@@ -195,11 +248,20 @@ async def refresh(
 )
 async def logout(
     payload: TenantLogoutRequestBody,
-    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    http_request: Request,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[TenantLogout, Depends(get_tenant_logout_use_case)],
 ) -> TenantLogoutResponse:
-    request = TenantLogoutRequest(family_id=payload.family_id)
-    await use_case.execute(request)
+    logout_req = TenantLogoutRequest(family_id=payload.family_id)
+    await use_case.execute(logout_req)
+    await record_audit_event(
+        ctx.session,
+        request=http_request,
+        action="auth.logout",
+        resource_type="session",
+        details={"family_id": str(payload.family_id)},
+        commit=True,
+    )
     return TenantLogoutResponse()
 
 
@@ -224,7 +286,9 @@ async def logout(
 )
 async def create_organisation_unit(
     payload: CreateOrganisationUnitRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         CreateOrganisationUnit, Depends(get_create_organisation_unit_use_case)
@@ -238,7 +302,7 @@ async def create_organisation_unit(
     )
     result = await use_case.execute(
         dto_input,
-        actor_admin_id=UUID(current_user.user_id),
+        actor_admin_id=UUID(str(current_user.user_id)),
     )
     return OrganisationUnitResponse.model_validate(result)
 
@@ -252,7 +316,9 @@ async def create_organisation_unit(
 )
 async def create_organization_unit_alias(
     payload: CreateOrganisationUnitRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         CreateOrganisationUnit, Depends(get_create_organisation_unit_use_case)
@@ -280,7 +346,9 @@ unit_types_router = APIRouter(tags=["Organisation Units"])
     },
 )
 async def list_org_unit_types(
-    _current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    _current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[ListUnitTypes, Depends(get_list_unit_types_use_case)],
 ) -> list[UnitTypeResponse]:
@@ -294,7 +362,9 @@ async def list_org_unit_types(
     include_in_schema=False,
 )
 async def list_organization_unit_types_alias(
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[ListUnitTypes, Depends(get_list_unit_types_use_case)],
 ) -> list[UnitTypeResponse]:
@@ -307,7 +377,9 @@ async def list_organization_unit_types_alias(
     include_in_schema=False,
 )
 async def list_org_unit_types_identity_alias(
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[ListUnitTypes, Depends(get_list_unit_types_use_case)],
 ) -> list[UnitTypeResponse]:
@@ -335,7 +407,9 @@ async def list_org_unit_types_identity_alias(
 )
 async def create_org_unit_type(
     payload: CreateUnitTypeRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[CreateUnitType, Depends(get_create_unit_type_use_case)],
 ) -> UnitTypeResponse:
@@ -346,7 +420,7 @@ async def create_org_unit_type(
     )
     result = await use_case.execute(
         dto_input,
-        actor_admin_id=UUID(current_user.user_id),
+        actor_admin_id=UUID(str(current_user.user_id)),
     )
     return UnitTypeResponse.model_validate(result)
 
@@ -360,7 +434,9 @@ async def create_org_unit_type(
 )
 async def create_organization_unit_types_alias(
     payload: CreateUnitTypeRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[CreateUnitType, Depends(get_create_unit_type_use_case)],
 ) -> UnitTypeResponse:
@@ -376,7 +452,9 @@ async def create_organization_unit_types_alias(
 )
 async def create_org_unit_types_identity_alias(
     payload: CreateUnitTypeRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[CreateUnitType, Depends(get_create_unit_type_use_case)],
 ) -> UnitTypeResponse:
@@ -405,7 +483,9 @@ async def create_org_unit_types_identity_alias(
 async def update_org_unit_type(
     unit_type_id: UUID,
     payload: UpdateUnitTypeRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[UpdateUnitType, Depends(get_update_unit_type_use_case)],
 ) -> UnitTypeResponse:
@@ -417,7 +497,7 @@ async def update_org_unit_type(
     result = await use_case.execute(
         unit_type_id=unit_type_id,
         input_data=dto_input,
-        actor_admin_id=UUID(current_user.user_id),
+        actor_admin_id=UUID(str(current_user.user_id)),
     )
     return UnitTypeResponse.model_validate(result)
 
@@ -431,7 +511,9 @@ async def update_org_unit_type(
 async def update_org_unit_type_put(
     unit_type_id: UUID,
     payload: UpdateUnitTypeRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[UpdateUnitType, Depends(get_update_unit_type_use_case)],
 ) -> UnitTypeResponse:
@@ -449,7 +531,9 @@ async def update_org_unit_type_put(
 async def update_organization_unit_types_alias(
     unit_type_id: UUID,
     payload: UpdateUnitTypeRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[UpdateUnitType, Depends(get_update_unit_type_use_case)],
 ) -> UnitTypeResponse:
@@ -467,7 +551,9 @@ async def update_organization_unit_types_alias(
 async def update_organization_unit_types_put_alias(
     unit_type_id: UUID,
     payload: UpdateUnitTypeRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[UpdateUnitType, Depends(get_update_unit_type_use_case)],
 ) -> UnitTypeResponse:
@@ -485,7 +571,9 @@ async def update_organization_unit_types_put_alias(
 async def update_org_unit_types_identity_alias(
     unit_type_id: UUID,
     payload: UpdateUnitTypeRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[UpdateUnitType, Depends(get_update_unit_type_use_case)],
 ) -> UnitTypeResponse:
@@ -503,7 +591,9 @@ async def update_org_unit_types_identity_alias(
 async def update_org_unit_types_identity_put_alias(
     unit_type_id: UUID,
     payload: UpdateUnitTypeRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[UpdateUnitType, Depends(get_update_unit_type_use_case)],
 ) -> UnitTypeResponse:
@@ -606,7 +696,9 @@ async def list_organisation_units_identity_alias(
 )
 async def create_org_unit(
     payload: CreateOrganisationUnitRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         CreateOrganisationUnit, Depends(get_create_organisation_unit_use_case)
@@ -624,7 +716,9 @@ async def create_org_unit(
 )
 async def create_organization_units_top_alias(
     payload: CreateOrganisationUnitRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         CreateOrganisationUnit, Depends(get_create_organisation_unit_use_case)
@@ -642,7 +736,9 @@ async def create_organization_units_top_alias(
 )
 async def create_org_units_identity_alias(
     payload: CreateOrganisationUnitRequest,
-    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         CreateOrganisationUnit, Depends(get_create_organisation_unit_use_case)
@@ -674,7 +770,9 @@ async def create_org_units_identity_alias(
 )
 async def delete_org_unit(
     unit_id: UUID,
-    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         DeleteOrganisationUnit, Depends(get_delete_organisation_unit_use_case)
@@ -682,7 +780,7 @@ async def delete_org_unit(
 ) -> DeleteOrganisationUnitResponse:
     result = await use_case.execute(
         unit_id=unit_id,
-        actor_admin_id=UUID(current_user.user_id),
+        actor_admin_id=UUID(str(current_user.user_id)),
     )
     return DeleteOrganisationUnitResponse(
         id=result.id,
@@ -700,7 +798,9 @@ async def delete_org_unit(
 )
 async def delete_organization_units_top_alias(
     unit_id: UUID,
-    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         DeleteOrganisationUnit, Depends(get_delete_organisation_unit_use_case)
@@ -717,7 +817,9 @@ async def delete_organization_units_top_alias(
 )
 async def delete_org_units_identity_alias(
     unit_id: UUID,
-    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         DeleteOrganisationUnit, Depends(get_delete_organisation_unit_use_case)
@@ -734,7 +836,9 @@ async def delete_org_units_identity_alias(
 )
 async def delete_organisation_units_identity_alias(
     unit_id: UUID,
-    current_user: Annotated[AuthenticatedUser, Depends(require_tenant_admin)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ORG_UNIT_MANAGE))
+    ],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         DeleteOrganisationUnit, Depends(get_delete_organisation_unit_use_case)
@@ -764,7 +868,9 @@ admin_idp_router = APIRouter(
     },
 )
 async def list_identity_providers(
-    _current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    _current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.IDP_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         ListIdentityProviders, Depends(get_list_identity_providers_use_case)
@@ -795,7 +901,9 @@ async def list_identity_providers(
 )
 async def create_identity_provider(
     payload: IdPCreate,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.IDP_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         CreateIdentityProvider, Depends(get_create_identity_provider_use_case)
@@ -817,7 +925,7 @@ async def create_identity_provider(
     )
     created = await use_case.execute(
         dto_input,
-        actor_admin_id=UUID(current_user.user_id),
+        actor_admin_id=UUID(str(current_user.user_id)),
     )
     return IdPResponse.model_validate(created)
 
@@ -841,7 +949,9 @@ async def create_identity_provider(
 )
 async def test_oidc_discovery(
     payload: OIDCTestRequest,
-    _current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    _current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.IDP_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[OIDCDiscoveryTester, Depends(get_test_oidc_discovery_use_case)],
 ) -> OIDCTestResponse:
@@ -870,7 +980,9 @@ async def test_oidc_discovery(
 async def update_identity_provider(
     idp_id: UUID,
     payload: IdPUpdate,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.IDP_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         UpdateIdentityProvider, Depends(get_update_identity_provider_use_case)
@@ -897,7 +1009,7 @@ async def update_identity_provider(
     updated = await use_case.execute(
         idp_id,
         dto_input,
-        actor_admin_id=UUID(current_user.user_id),
+        actor_admin_id=UUID(str(current_user.user_id)),
     )
     return IdPResponse.model_validate(updated)
 
@@ -921,7 +1033,9 @@ async def update_identity_provider(
 )
 async def delete_identity_provider(
     idp_id: UUID,
-    current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.IDP_MANAGE))
+    ],
     _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[
         DeleteIdentityProvider, Depends(get_delete_identity_provider_use_case)
@@ -929,7 +1043,7 @@ async def delete_identity_provider(
 ) -> DeleteIdPResponse:
     result = await use_case.execute(
         idp_id,
-        actor_admin_id=UUID(current_user.user_id),
+        actor_admin_id=UUID(str(current_user.user_id)),
     )
     return DeleteIdPResponse.model_validate(result)
 
@@ -1050,15 +1164,8 @@ async def oidc_exchange(
         current_generation=login_result.current_generation,
         token_type="bearer",
         expires_in=login_result.expires_in,
-        user=TenantUserProfileResponse(
-            id=login_result.user.id,
-            name=login_result.user.name,
-            email=login_result.user.email,
-            role=login_result.user.role,
-            organisation_unit_id=login_result.user.organisation_unit_id,
-            status=login_result.user.status,
-            is_admin=login_result.user.is_admin,
-        ),
+        permissions=list(login_result.user.permissions),
+        user=_build_user_profile_response(login_result.user),
         onboarding_required=result.onboarding_required,
     )
 
@@ -1081,6 +1188,7 @@ async def oidc_exchange(
 )
 async def complete_onboarding(
     payload: OnboardingRequestBody,
+    http_request: Request,
     current_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     use_case: Annotated[CompleteOnboarding, Depends(get_complete_onboarding_use_case)],
@@ -1090,6 +1198,17 @@ async def complete_onboarding(
         organisation_unit_id=payload.organisation_unit_id,
         subdomain=ctx.subdomain,
     )
+    await record_audit_event(
+        ctx.session,
+        request=http_request,
+        actor=login_result.user,
+        action="user.onboarding_completed",
+        resource_type="user",
+        resource_id=login_result.user.id,
+        organisation_unit_id=payload.organisation_unit_id,
+        status="success",
+        commit=True,
+    )
     return OIDCExchangeResponse(
         access_token=login_result.access_token,
         refresh_token=login_result.refresh_token,
@@ -1097,14 +1216,158 @@ async def complete_onboarding(
         current_generation=login_result.current_generation,
         token_type="bearer",
         expires_in=login_result.expires_in,
-        user=TenantUserProfileResponse(
-            id=login_result.user.id,
-            name=login_result.user.name,
-            email=login_result.user.email,
-            role=login_result.user.role,
-            organisation_unit_id=login_result.user.organisation_unit_id,
-            status=login_result.user.status,
-            is_admin=login_result.user.is_admin,
-        ),
+        permissions=list(login_result.user.permissions),
+        user=_build_user_profile_response(login_result.user),
         onboarding_required=False,
     )
+
+
+roles_router = APIRouter(tags=["Roles & Permissions"])
+
+
+@roles_router.get(
+    "/permissions",
+    response_model=list[PermissionCatalogResponse],
+    summary="List Master Permissions Catalog",
+    description="Returns all available permissions from public.permissions.",
+)
+async def list_permissions(
+    _current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ROLE_MANAGE))
+    ],
+    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[ListPermissions, Depends(get_list_permissions_use_case)],
+) -> list[PermissionCatalogResponse]:
+    items = await use_case.execute()
+    return [PermissionCatalogResponse.model_validate(i) for i in items]
+
+
+@roles_router.get(
+    "/roles",
+    response_model=list[RoleWithPermissionsResponse],
+    summary="List Roles with Permissions",
+    description="Returns all roles in the active tenant schema along with their assigned permissions.",
+)
+async def list_roles(
+    _current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ROLE_MANAGE))
+    ],
+    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[ListRoles, Depends(get_list_roles_use_case)],
+) -> list[RoleWithPermissionsResponse]:
+    roles = await use_case.execute()
+    return [RoleWithPermissionsResponse.model_validate(r) for r in roles]
+
+
+@roles_router.get(
+    "/roles/{role_id}",
+    response_model=RoleWithPermissionsResponse,
+    summary="Get Role with Permissions",
+    description="Returns a single role in the active tenant schema along with its assigned permissions.",
+)
+async def get_role(
+    role_id: UUID,
+    _current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ROLE_MANAGE))
+    ],
+    _ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[GetRole, Depends(get_role_use_case)],
+) -> RoleWithPermissionsResponse:
+    role = await use_case.execute(role_id)
+    return RoleWithPermissionsResponse.model_validate(role)
+
+
+@roles_router.post(
+    "/roles/{role_id}/permissions",
+    response_model=RoleWithPermissionsResponse,
+    summary="Assign Permissions to Role",
+    dependencies=[Depends(require_trusted_origin)],
+)
+async def assign_role_permissions(
+    role_id: UUID,
+    payload: RolePermissionsUpdateRequest,
+    http_request: Request,
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ROLE_MANAGE))
+    ],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[
+        AssignRolePermissions, Depends(get_assign_role_permissions_use_case)
+    ],
+) -> RoleWithPermissionsResponse:
+    role = await use_case.execute(role_id, payload.permission_codes)
+    await record_audit_event(
+        ctx.session,
+        request=http_request,
+        actor=current_user,
+        action="role.permissions_assigned",
+        resource_type="role",
+        resource_id=role_id,
+        details={"permission_codes": sorted(payload.permission_codes)},
+        commit=True,
+    )
+    return RoleWithPermissionsResponse.model_validate(role)
+
+
+@roles_router.delete(
+    "/roles/{role_id}/permissions/{permission_code}",
+    response_model=RoleWithPermissionsResponse,
+    summary="Revoke Permission from Role",
+    dependencies=[Depends(require_trusted_origin)],
+)
+async def revoke_role_permission(
+    role_id: UUID,
+    permission_code: str,
+    http_request: Request,
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ROLE_MANAGE))
+    ],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[
+        RevokeRolePermission, Depends(get_revoke_role_permission_use_case)
+    ],
+) -> RoleWithPermissionsResponse:
+    role = await use_case.execute(role_id, permission_code)
+    await record_audit_event(
+        ctx.session,
+        request=http_request,
+        actor=current_user,
+        action="role.permission_revoked",
+        resource_type="role",
+        resource_id=role_id,
+        details={"permission_code": permission_code},
+        commit=True,
+    )
+    return RoleWithPermissionsResponse.model_validate(role)
+
+
+@roles_router.put(
+    "/roles/{role_id}/permissions",
+    response_model=RoleWithPermissionsResponse,
+    summary="Replace Role Permissions",
+    dependencies=[Depends(require_trusted_origin)],
+)
+async def replace_role_permissions(
+    role_id: UUID,
+    payload: RolePermissionsUpdateRequest,
+    http_request: Request,
+    current_user: Annotated[
+        CurrentUserContext, Depends(require_permission(Permission.ROLE_MANAGE))
+    ],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[
+        ReplaceRolePermissions, Depends(get_replace_role_permissions_use_case)
+    ],
+) -> RoleWithPermissionsResponse:
+    role = await use_case.execute(role_id, payload.permission_codes)
+    await record_audit_event(
+        ctx.session,
+        request=http_request,
+        actor=current_user,
+        action="role.permissions_replaced",
+        resource_type="role",
+        resource_id=role_id,
+        details={"permission_codes": sorted(payload.permission_codes)},
+        commit=True,
+    )
+    return RoleWithPermissionsResponse.model_validate(role)

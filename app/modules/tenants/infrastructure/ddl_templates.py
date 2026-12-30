@@ -14,6 +14,7 @@ def get_tenant_schema_ddl() -> str:
     -- 1. Extensions & Enums
     CREATE EXTENSION IF NOT EXISTS ltree WITH SCHEMA public;
     CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
+    CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 
     DO $$ BEGIN
         CREATE TYPE idp_type_enum AS ENUM ('oidc', 'saml', 'ldap', 'standalone');
@@ -66,7 +67,7 @@ def get_tenant_schema_ddl() -> str:
     WHERE auto_login_enabled = true AND is_active = true;
     CREATE INDEX IF NOT EXISTS ix_identity_providers_type ON identity_providers (type);
 
-    -- 5. ROLES
+    -- 5. ROLES & ROLE PERMISSIONS
     CREATE TABLE IF NOT EXISTS roles (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         name system_role_enum NOT NULL,
@@ -75,6 +76,13 @@ def get_tenant_schema_ddl() -> str:
         is_system BOOLEAN NOT NULL DEFAULT false,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         UNIQUE (name, scope)
+    );
+
+    CREATE TABLE IF NOT EXISTS role_permissions (
+        role_id UUID NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+        permission_code VARCHAR(100) NOT NULL REFERENCES public.permissions(code) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (role_id, permission_code)
     );
 
     -- 6. USERS
@@ -173,19 +181,196 @@ def get_tenant_schema_ddl() -> str:
     VALUES ('0003_system_roles_viewer', 'Add is_system to roles and seed default system roles including viewer')
     ON CONFLICT (version) DO NOTHING;
 
+    INSERT INTO schema_versions (version, description)
+    VALUES ('0004_role_permissions', 'Create role_permissions join table and seed default role permissions')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO schema_versions (version, description)
+    VALUES ('0005_categories_and_articles', 'Create categories and articles tables for knowledge base')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO schema_versions (version, description)
+    VALUES ('0006_article_versions_and_ingestion_jobs', 'Create article_versions and ingestion_jobs tables and alter articles')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO schema_versions (version, description)
+    VALUES ('0007_article_chunks', 'Create article_chunks table with vector(768) embeddings')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO schema_versions (version, description)
+    VALUES ('0008_article_approval_workflow', 'Add approved/rejected statuses and reviewer tracking columns to articles and article_versions')
+    ON CONFLICT (version) DO NOTHING;
+
+    -- 11. KNOWLEDGE BASE: CATEGORIES & ARTICLES
+    CREATE TABLE IF NOT EXISTS categories (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name VARCHAR(150) NOT NULL,
+        slug VARCHAR(160) NOT NULL UNIQUE,
+        description TEXT,
+        parent_id UUID REFERENCES categories(id) ON DELETE SET NULL,
+        organisation_unit_id UUID NOT NULL REFERENCES organisation_units(id) ON DELETE RESTRICT,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        CHECK (id != parent_id)
+    );
+    CREATE INDEX IF NOT EXISTS ix_categories_parent_id ON categories (parent_id);
+    CREATE INDEX IF NOT EXISTS ix_categories_org_unit_id ON categories (organisation_unit_id);
+
+    CREATE TABLE IF NOT EXISTS articles (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        title VARCHAR(255) NOT NULL,
+        slug VARCHAR(260) NOT NULL UNIQUE,
+        summary TEXT,
+        content TEXT NOT NULL,
+        category_id UUID NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+        organisation_unit_id UUID NOT NULL REFERENCES organisation_units(id) ON DELETE RESTRICT,
+        author_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+        status VARCHAR(30) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'in_review', 'approved', 'rejected', 'published', 'archived')),
+        published_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS ix_articles_category_id ON articles (category_id);
+    CREATE INDEX IF NOT EXISTS ix_articles_org_unit_id ON articles (organisation_unit_id);
+    CREATE INDEX IF NOT EXISTS ix_articles_author_id ON articles (author_id);
+    CREATE INDEX IF NOT EXISTS ix_articles_status ON articles (status);
+
+    CREATE TABLE IF NOT EXISTS article_versions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+        version_number INTEGER NOT NULL,
+        title VARCHAR(255) NOT NULL,
+        summary TEXT,
+        content TEXT NOT NULL,
+        content_hash VARCHAR(64) NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'draft'
+            CHECK (status IN ('draft', 'in_review', 'approved', 'published', 'superseded', 'rejected')),
+        change_note TEXT,
+        created_by UUID NOT NULL REFERENCES users(id),
+        reviewed_by UUID REFERENCES users(id),
+        reviewed_at TIMESTAMPTZ,
+        review_note TEXT,
+        published_by UUID REFERENCES users(id),
+        published_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (article_id, version_number)
+    );
+    CREATE INDEX IF NOT EXISTS idx_article_versions_article_id ON article_versions(article_id);
+    CREATE INDEX IF NOT EXISTS idx_article_versions_status ON article_versions(status);
+
+    ALTER TABLE articles
+        ADD COLUMN IF NOT EXISTS published_version_id UUID
+            REFERENCES article_versions(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS source_file_hash VARCHAR(64);
+    CREATE INDEX IF NOT EXISTS idx_articles_published_version_id ON articles(published_version_id);
+    CREATE INDEX IF NOT EXISTS idx_articles_source_file_hash ON articles(source_file_hash);
+
+    CREATE TABLE IF NOT EXISTS ingestion_jobs (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        batch_id UUID NOT NULL,
+        article_id UUID REFERENCES articles(id) ON DELETE SET NULL,
+        article_version_id UUID REFERENCES article_versions(id) ON DELETE SET NULL,
+        filename VARCHAR(255) NOT NULL,
+        relative_path TEXT,
+        file_hash VARCHAR(64) NOT NULL,
+        resolved_org_unit_id UUID REFERENCES organisation_units(id) ON DELETE SET NULL,
+        resolved_category_id UUID REFERENCES categories(id) ON DELETE SET NULL,
+        classification_source VARCHAR(30)
+            CHECK (classification_source IN ('folder_path', 'llm', 'fallback', 'manual')),
+        classification_confidence NUMERIC(3, 2)
+            CHECK (classification_confidence >= 0.00 AND classification_confidence <= 1.00),
+        status VARCHAR(30) NOT NULL DEFAULT 'pending'
+            CHECK (status IN (
+                'pending',
+                'processing',
+                'ready_for_review',
+                'indexing',
+                'published',
+                'skipped_duplicate',
+                'failed'
+            )),
+        chunk_count INTEGER NOT NULL DEFAULT 0,
+        error_message TEXT,
+        uploaded_by UUID NOT NULL REFERENCES users(id),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ingestion_jobs_batch_id ON ingestion_jobs(batch_id);
+    CREATE INDEX IF NOT EXISTS idx_ingestion_jobs_status ON ingestion_jobs(status);
+    CREATE INDEX IF NOT EXISTS idx_ingestion_jobs_file_hash ON ingestion_jobs(file_hash);
+    CREATE INDEX IF NOT EXISTS idx_ingestion_jobs_article_id ON ingestion_jobs(article_id);
+
+    CREATE TABLE IF NOT EXISTS article_chunks (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+        article_version_id UUID NOT NULL REFERENCES article_versions(id) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        embedding vector(768) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (article_version_id, chunk_index)
+    );
+    CREATE INDEX IF NOT EXISTS idx_article_chunks_article_id ON article_chunks(article_id);
+    CREATE INDEX IF NOT EXISTS idx_article_chunks_version_id ON article_chunks(article_version_id);
+    CREATE INDEX IF NOT EXISTS idx_article_chunks_embedding_hnsw ON article_chunks USING hnsw (embedding vector_cosine_ops);
+
+    CREATE TABLE IF NOT EXISTS article_feedback (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+        article_version_id UUID NOT NULL REFERENCES article_versions(id) ON DELETE CASCADE,
+        submitted_by UUID NOT NULL REFERENCES users(id),
+        is_helpful BOOLEAN NOT NULL,
+        reason_tag VARCHAR(30)
+            CHECK (reason_tag IN ('outdated', 'unclear', 'incorrect', 'missing_info')),
+        comment TEXT,
+        status VARCHAR(20) NOT NULL DEFAULT 'open'
+            CHECK (status IN ('open', 'resolved', 'dismissed')),
+        resolved_by UUID REFERENCES users(id),
+        resolved_in_version_id UUID REFERENCES article_versions(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        resolved_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS idx_article_feedback_article_id ON article_feedback(article_id);
+    CREATE INDEX IF NOT EXISTS idx_article_feedback_version_id ON article_feedback(article_version_id);
+    CREATE INDEX IF NOT EXISTS idx_article_feedback_status ON article_feedback(status);
+    CREATE INDEX IF NOT EXISTS idx_article_feedback_submitted_by ON article_feedback(submitted_by);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_article_feedback_open_per_user
+        ON article_feedback (article_id, submitted_by)
+        WHERE status = 'open';
+
     -- 11. AUDIT LOGS
     CREATE TABLE IF NOT EXISTS audit_logs (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        tenant_admin_id UUID NOT NULL,
+        tenant_admin_id UUID,
+        actor_id UUID,
+        actor_email VARCHAR(255),
+        actor_role VARCHAR(100),
         action VARCHAR(100) NOT NULL,
-        target_type VARCHAR(100) NOT NULL,
+        target_type VARCHAR(100),
         target_id UUID,
+        resource_type VARCHAR(64) NOT NULL DEFAULT 'unknown',
+        resource_id UUID,
+        organisation_unit_id UUID,
+        status VARCHAR(20) NOT NULL DEFAULT 'success'
+            CHECK (status IN ('success', 'denied', 'failure')),
+        ip_address VARCHAR(64),
+        user_agent TEXT,
+        request_id VARCHAR(64),
         metadata JSONB DEFAULT '{}'::jsonb,
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS ix_audit_logs_tenant_admin_id ON audit_logs (tenant_admin_id);
     CREATE INDEX IF NOT EXISTS ix_audit_logs_action ON audit_logs (action);
     CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs (created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at_desc ON audit_logs (created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_action_created_at ON audit_logs (action, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_resource_created_at ON audit_logs (resource_type, resource_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_created_at ON audit_logs (actor_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_org_unit_created_at ON audit_logs (organisation_unit_id, created_at DESC);
 
     -- 12. MIGRATION HISTORY
     CREATE TABLE IF NOT EXISTS migration_history (
@@ -203,5 +388,33 @@ def get_tenant_schema_ddl() -> str:
 
     INSERT INTO migration_history (version)
     VALUES ('0003_system_roles_viewer')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0004_role_permissions')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0005_categories_and_articles')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0006_article_versions_and_ingestion_jobs')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0007_article_chunks')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0008_article_approval_workflow')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0009_article_feedback')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0010_audit_logs_upgrade')
     ON CONFLICT (version) DO NOTHING;
     """

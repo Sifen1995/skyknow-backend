@@ -1,21 +1,27 @@
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+import jwt
+from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.asyncio import Redis
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.composition.database import get_db
 from app.composition.redis import get_redis
 from app.config import settings
 from app.core.crypto import resolve_fernet_key
+from app.core.db import set_tenant_search_path
+from app.core.rbac import build_require_permission
+from app.core.security import decode_access_token
 from app.modules.identity.application.auth import (
     CompleteOnboarding,
+    GetCurrentUser,
     TenantLogin,
     TenantLogout,
     TenantRefreshTokenUseCase,
 )
+from app.modules.identity.application.dtos import CurrentUserContext
 from app.modules.identity.application.errors import (
     TenantInactiveError,
     TenantNotFoundError,
@@ -36,6 +42,14 @@ from app.modules.identity.application.organisation_units import (
     DeleteOrganisationUnit,
     ListOrganisationUnits,
 )
+from app.modules.identity.application.roles import (
+    AssignRolePermissions,
+    GetRole,
+    ListPermissions,
+    ListRoles,
+    ReplaceRolePermissions,
+    RevokeRolePermission,
+)
 from app.modules.identity.application.unit_types import (
     CreateUnitType,
     ListUnitTypes,
@@ -43,6 +57,7 @@ from app.modules.identity.application.unit_types import (
 )
 from app.modules.identity.infrastructure.auth import (
     CachedTenantRoleRepository,
+    SqlAlchemyRolePermissionRepository,
     SqlAlchemyTenantIdentityRepository,
     SqlAlchemyTenantRefreshTokenRepository,
     SqlAlchemyTenantUserRepository,
@@ -138,7 +153,7 @@ async def get_tenant_context(
         raise TenantInactiveError(f"Tenant '{tenant.subdomain}' is not active")
 
     schema_name = generate_schema_name(tenant.subdomain)
-    await session.execute(text(f'SET search_path TO "{schema_name}", public'))
+    await set_tenant_search_path(session, schema_name)
 
     return TenantContext(
         subdomain=tenant.subdomain,
@@ -170,6 +185,7 @@ get_tenant_admin_login_use_case = get_tenant_login_use_case
 
 def get_tenant_refresh_use_case(
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    redis: Annotated[Redis, Depends(get_redis)],
 ) -> TenantRefreshTokenUseCase:
     return TenantRefreshTokenUseCase(
         user_repository=SqlAlchemyTenantUserRepository(ctx.session),
@@ -178,6 +194,7 @@ def get_tenant_refresh_use_case(
         refresh_token_ttl_seconds=settings.REFRESH_TOKEN_TTL_SECONDS,
         jwt_secret_key=settings.SECRET_KEY.get_secret_value(),
         jwt_algorithm=settings.ALGORITHM,
+        role_repository=CachedTenantRoleRepository(ctx.session, redis),
     )
 
 
@@ -366,3 +383,108 @@ def get_complete_onboarding_use_case(
         jwt_secret_key=settings.SECRET_KEY.get_secret_value(),
         jwt_algorithm=settings.ALGORITHM,
     )
+
+
+def get_current_user_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> GetCurrentUser:
+    return GetCurrentUser(
+        user_repository=SqlAlchemyTenantUserRepository(ctx.session),
+        role_repository=CachedTenantRoleRepository(ctx.session, redis),
+    )
+
+
+_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    user_id: str
+
+
+async def require_authenticated_user(
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(_bearer_scheme),
+    ],
+) -> AuthenticatedUser:
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    try:
+        payload = decode_access_token(
+            credentials.credentials,
+            secret_key=settings.SECRET_KEY.get_secret_value(),
+            algorithm=settings.ALGORITHM,
+        )
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Access token is invalid or expired",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user_id = payload.get("sub")
+    if payload.get("token_use") != "access" or not isinstance(user_id, str):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Access token is invalid or expired",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return AuthenticatedUser(user_id=user_id)
+
+
+async def get_current_user(
+    auth_user: Annotated[AuthenticatedUser, Depends(require_authenticated_user)],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    use_case: Annotated[GetCurrentUser, Depends(get_current_user_use_case)],
+) -> CurrentUserContext:
+    """Load fresh user role, org unit, onboarding state, and DB permissions."""
+    from uuid import UUID
+
+    return await use_case.execute(
+        user_id=UUID(auth_user.user_id),
+        subdomain=ctx.subdomain,
+    )
+
+
+require_permission = build_require_permission(get_current_user)
+
+
+def get_list_permissions_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> ListPermissions:
+    return ListPermissions(SqlAlchemyRolePermissionRepository(ctx.session))
+
+
+def get_list_roles_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> ListRoles:
+    return ListRoles(SqlAlchemyRolePermissionRepository(ctx.session))
+
+
+def get_role_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> GetRole:
+    return GetRole(SqlAlchemyRolePermissionRepository(ctx.session))
+
+
+def get_assign_role_permissions_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> AssignRolePermissions:
+    return AssignRolePermissions(SqlAlchemyRolePermissionRepository(ctx.session))
+
+
+def get_revoke_role_permission_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> RevokeRolePermission:
+    return RevokeRolePermission(SqlAlchemyRolePermissionRepository(ctx.session))
+
+
+def get_replace_role_permissions_use_case(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> ReplaceRolePermissions:
+    return ReplaceRolePermissions(SqlAlchemyRolePermissionRepository(ctx.session))

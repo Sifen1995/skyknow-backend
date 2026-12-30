@@ -101,9 +101,9 @@ class SqlAlchemyPlatformAdminRefreshRepository:
             await self._session.flush()
         except IntegrityError as exc:
             logger.error(
-                "Failed to store refresh token for platform admin %s: %s",
+                "Failed to store session record for platform admin %s (error=%s)",
                 platform_admin_id,
-                exc,
+                type(exc).__name__,
             )
             raise RefreshTokenStoreError(
                 "Could not store refresh token — database rejected the write."

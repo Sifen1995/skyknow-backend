@@ -13,6 +13,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.db import set_tenant_search_path
 from app.modules.identity.application.errors import (
     SystemRoleNotFoundError,
     TenantInactiveError,
@@ -332,7 +333,7 @@ class SqlAlchemyTenantSchemaSwitcher:
 
         clean_schema = re.sub(r"[^a-z0-9]", "_", clean_slug).strip("_")
         schema_name = f"tenant_{clean_schema}"
-        await self._session.execute(text(f'SET search_path TO "{schema_name}", public'))
+        await set_tenant_search_path(self._session, schema_name)
 
 
 class RedisOIDCExchangeStore:
@@ -389,14 +390,19 @@ async def resolve_group_mapping(
     db: AsyncSession, idp_id: UUID, external_groups: list[str]
 ) -> tuple[UUID | None, UUID | None]:
     """Resolve highest-priority org unit and role independently from group_mappings."""
-    if not external_groups:
+    normalized_groups = [
+        g.strip().lower() for g in external_groups if isinstance(g, str) and g.strip()
+    ]
+    if not normalized_groups:
         return (None, None)
 
     stmt = (
         select(GroupMapping.organisation_unit_id, GroupMapping.role_id)
         .where(
             GroupMapping.identity_provider_id == idp_id,
-            GroupMapping.external_group_key.in_(external_groups),
+            func.lower(func.btrim(GroupMapping.external_group_key)).in_(
+                normalized_groups
+            ),
         )
         .order_by(GroupMapping.priority.asc())
     )
@@ -413,6 +419,32 @@ async def resolve_group_mapping(
             break
 
     return (org_unit_id, role_id)
+
+
+async def _sync_existing_user_from_groups(
+    db: AsyncSession,
+    user: User,
+    claims: Any,
+    now: datetime,
+) -> None:
+    """Update last_login_at and sync mapped org unit/role when onboarding is pending."""
+    update_values: dict[str, Any] = {"last_login_at": now, "updated_at": now}
+    if user.onboarding_required:
+        org_unit_id, role_id = await resolve_group_mapping(
+            db, claims.idp_id, list(claims.groups)
+        )
+        if org_unit_id is not None:
+            update_values["organisation_unit_id"] = org_unit_id
+            update_values["onboarding_required"] = False
+            user.organisation_unit_id = org_unit_id
+            user.onboarding_required = False
+        if role_id is not None:
+            update_values["role_id"] = role_id
+            user.role_id = role_id
+
+    await db.execute(update(User).where(User.id == user.id).values(**update_values))
+    user.last_login_at = now
+    user.updated_at = now
 
 
 async def jit_provision_user(
@@ -438,13 +470,7 @@ async def jit_provision_user(
     if user is not None:
         if user.status == UserStatus.DISABLED or str(user.status) == "disabled":
             raise TenantUserDisabledError("Your user account has been disabled")
-        await db.execute(
-            update(User)
-            .where(User.id == user.id)
-            .values(last_login_at=now, updated_at=now)
-        )
-        user.last_login_at = now
-        user.updated_at = now
+        await _sync_existing_user_from_groups(db, user, claims, now)
         await db.commit()
         return user
 
@@ -468,13 +494,7 @@ async def jit_provision_user(
             .on_conflict_do_nothing(index_elements=["user_id", "identity_provider_id"])
         )
         await db.execute(link_stmt)
-        await db.execute(
-            update(User)
-            .where(User.id == existing_user.id)
-            .values(last_login_at=now, updated_at=now)
-        )
-        existing_user.last_login_at = now
-        existing_user.updated_at = now
+        await _sync_existing_user_from_groups(db, existing_user, claims, now)
         await db.commit()
         return existing_user
 

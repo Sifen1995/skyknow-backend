@@ -5,15 +5,16 @@ import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.composition.identity import (
+    AuthenticatedUser,
+    get_current_user,
+    require_authenticated_user,
+    require_permission,
+)
 from app.config import settings
 from app.core.security import decode_access_token, verify_trusted_origin
 
 bearer_scheme = HTTPBearer(auto_error=False)
-
-
-@dataclass(frozen=True)
-class AuthenticatedUser:
-    user_id: str
 
 
 @dataclass(frozen=True)
@@ -63,14 +64,14 @@ def _decode_access_payload(
     return payload
 
 
-async def require_authenticated_user(
+async def require_authenticated_platform_admin(
     credentials: Annotated[
         HTTPAuthorizationCredentials | None,
         Depends(bearer_scheme),
     ],
-) -> AuthenticatedUser:
-    payload = _decode_access_payload(credentials)
-    return AuthenticatedUser(user_id=str(payload["sub"]))
+) -> AuthenticatedPlatformAdmin:
+    user = await require_authenticated_user(credentials)
+    return AuthenticatedPlatformAdmin(admin_id=user.user_id)
 
 
 async def require_tenant_admin(
@@ -88,11 +89,13 @@ async def require_tenant_admin(
     return AuthenticatedUser(user_id=str(payload["sub"]))
 
 
-async def require_authenticated_platform_admin(
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None,
-        Depends(bearer_scheme),
-    ],
-) -> AuthenticatedPlatformAdmin:
-    user = await require_authenticated_user(credentials)
-    return AuthenticatedPlatformAdmin(admin_id=user.user_id)
+__all__ = [
+    "AuthenticatedPlatformAdmin",
+    "AuthenticatedUser",
+    "get_current_user",
+    "require_authenticated_platform_admin",
+    "require_authenticated_user",
+    "require_permission",
+    "require_tenant_admin",
+    "require_trusted_origin",
+]
