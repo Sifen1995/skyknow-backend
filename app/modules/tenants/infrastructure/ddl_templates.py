@@ -341,6 +341,18 @@ def get_tenant_schema_ddl() -> str:
         ON article_feedback (article_id, submitted_by)
         WHERE status = 'open';
 
+    CREATE TABLE IF NOT EXISTS user_invitations (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash VARCHAR(64) NOT NULL UNIQUE,
+        expires_at TIMESTAMPTZ NOT NULL,
+        used_at TIMESTAMPTZ,
+        revoked_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS ix_user_invitations_user_id ON user_invitations (user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS ix_user_invitations_token_hash ON user_invitations (token_hash);
+
     -- 11. AUDIT LOGS
     CREATE TABLE IF NOT EXISTS audit_logs (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -416,5 +428,9 @@ def get_tenant_schema_ddl() -> str:
 
     INSERT INTO migration_history (version)
     VALUES ('0010_audit_logs_upgrade')
+    ON CONFLICT (version) DO NOTHING;
+
+    INSERT INTO migration_history (version)
+    VALUES ('0011_user_invitations')
     ON CONFLICT (version) DO NOTHING;
     """

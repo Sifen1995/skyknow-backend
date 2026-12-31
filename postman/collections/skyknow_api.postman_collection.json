@@ -2605,6 +2605,198 @@
       ]
     },
     {
+      "name": "12 Tenant Admin Invitations",
+      "description": "Tenant Admin email invitation & set-password flow. For an end-to-end test with a real token, provision a tenant without temporary_password, copy the #token=... value from the invite email into the invite_token environment variable, and run requests 02 and 03.",
+      "item": [
+        {
+          "name": "01 Resend Tenant Admin Invite",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 (queued) or 409 (already active)\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 409]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{platform_access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/platform-admin/tenants/{{tenant_subdomain}}/resend-invite",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "platform-admin",
+                "tenants",
+                "{{tenant_subdomain}}",
+                "resend-invite"
+              ]
+            },
+            "description": "Revokes prior unused invitation tokens for the unactivated tenant admin, issues a new hashed token, and enqueues send_invitation_email on Arq. Returns 409 if the admin is already activated."
+          },
+          "response": []
+        },
+        {
+          "name": "02 Validate Invite Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 (valid), 400 (invalid/expired), or 422 (empty token)\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 422]);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Returns invite metadata\", function () {",
+                  "        const d = pm.response.json();",
+                  "        pm.expect(d.valid).to.eql(true);",
+                  "        pm.expect(d).to.have.property(\"email\");",
+                  "        pm.expect(d).to.have.property(\"full_name\");",
+                  "        pm.expect(d).to.have.property(\"expires_at\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant-Subdomain",
+                "value": "{{tenant_subdomain}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{invite_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/validate-invite",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "validate-invite"
+              ]
+            },
+            "description": "Validates an invitation token via POST body (so tokens never appear in URL logs). Returns 200 with email/full_name/expires_at if valid, or 400 if invalid, expired, revoked, or already used."
+          },
+          "response": []
+        },
+        {
+          "name": "03 Accept Invite & Set Password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 (activated), 400 (invalid/expired), or 422 (empty token)\", function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([200, 400, 422]);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"Account activated\", function () {",
+                  "        const d = pm.response.json();",
+                  "        pm.expect(d.activated).to.eql(true);",
+                  "        pm.expect(d).to.have.property(\"email\");",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Tenant-Subdomain",
+                "value": "{{tenant_subdomain}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{invite_token}}\",\n  \"password\": \"{{tenant_admin_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/accept-invite",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "accept-invite"
+              ]
+            },
+            "description": "Validates the single-use invitation token, sets the initial password (min 12 chars), activates the tenant admin account, and marks the token as used."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "06 Teardown & Invalidation",
       "item": [
         {

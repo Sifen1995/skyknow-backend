@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-skyknow}
     ports:
-      - "5438:5432"
+      - "5438:5436"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

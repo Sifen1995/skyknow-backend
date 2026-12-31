@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -101,3 +102,33 @@ class OnboardingResponse(BaseModel):
     organisation_unit_id: UUID
     onboarding_required: bool = False
     message: str = "Onboarding completed successfully"
+
+
+class ValidateInviteRequest(BaseModel):
+    """Payload for validating a tenant admin invitation token."""
+
+    token: str = Field(..., min_length=1, max_length=256)
+
+
+class ValidateInviteResponse(BaseModel):
+    """Response payload for a valid, unused, unexpired invitation token."""
+
+    valid: bool = True
+    email: str
+    full_name: str
+    expires_at: datetime
+
+
+class AcceptInviteRequest(BaseModel):
+    """Payload for accepting an invitation and setting the initial password."""
+
+    token: str = Field(..., min_length=1, max_length=256)
+    password: str = Field(..., min_length=12, max_length=128)
+
+
+class AcceptInviteResponse(BaseModel):
+    """Response payload after activating an invited admin account."""
+
+    activated: bool = True
+    email: str
+    message: str = "Account activated successfully."
