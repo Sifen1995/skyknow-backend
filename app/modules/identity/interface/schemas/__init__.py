@@ -1,4 +1,6 @@
 from app.modules.identity.interface.schemas.auth import (
+    AcceptInviteRequest,
+    AcceptInviteResponse,
     OIDCExchangeRequestBody,
     OIDCExchangeResponse,
     OnboardingRequestBody,
@@ -10,6 +12,8 @@ from app.modules.identity.interface.schemas.auth import (
     TenantRefreshRequestBody,
     TenantRefreshResponse,
     TenantUserProfileResponse,
+    ValidateInviteRequest,
+    ValidateInviteResponse,
 )
 from app.modules.identity.interface.schemas.idp import (
     DeleteIdPResponse,
@@ -42,6 +46,8 @@ from app.modules.identity.interface.schemas.unit_types import (
 )
 
 __all__ = [
+    "AcceptInviteRequest",
+    "AcceptInviteResponse",
     "CreateOrganisationUnitRequest",
     "CreateUnitTypeRequest",
     "DeleteIdPResponse",
@@ -74,4 +80,6 @@ __all__ = [
     "UnitTypeResponse",
     "UnitTypeSummaryResponse",
     "UpdateUnitTypeRequest",
+    "ValidateInviteRequest",
+    "ValidateInviteResponse",
 ]

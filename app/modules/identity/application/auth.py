@@ -19,7 +19,6 @@ from app.modules.identity.application.errors import (
     TenantAuthenticationFailedError,
     TenantRefreshTokenInvalidError,
     TenantUserDisabledError,
-    TenantUserPendingError,
 )
 from app.modules.identity.application.validations.auth import (
     validate_tenant_login_request,
@@ -170,7 +169,7 @@ class TenantLogin:
         if user.status == UserStatus.DISABLED:
             raise TenantUserDisabledError("Your user account has been disabled")
         if user.status == UserStatus.PENDING:
-            raise TenantUserPendingError("Your user account is pending approval")
+            raise TenantAuthenticationFailedError("Invalid email or password")
 
         identity = await self._identity_repo.get_standalone_identity(user.id)
         if (

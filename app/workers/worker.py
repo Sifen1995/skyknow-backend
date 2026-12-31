@@ -5,6 +5,7 @@ from typing import Any, ClassVar
 from arq import cron
 from arq.connections import RedisSettings
 
+from app.workers.email_worker import send_invitation_email
 from app.workers.ingestion_worker import (
     extract_ingestion_batch,
     index_article,
@@ -28,6 +29,7 @@ class WorkerSettings:
         index_ingestion_batch,
         index_article,
         cleanup_revoked_refresh_tokens,
+        send_invitation_email,
     ]
     # Run `cleanup_revoked_refresh_tokens` once every 24 hours at 00:00 UTC.
     cron_jobs: ClassVar[list[Any]] = [

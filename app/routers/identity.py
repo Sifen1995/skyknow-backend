@@ -1,8 +1,10 @@
+import hashlib
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
+from sqlalchemy import text
 
 from app.composition.audit import record_audit_event
 from app.composition.identity import (
@@ -34,6 +36,8 @@ from app.composition.identity import (
     get_update_identity_provider_use_case,
     get_update_unit_type_use_case,
 )
+from app.core.db import set_tenant_search_path
+from app.core.security import hash_password
 from app.modules.identity.application.auth import (
     CompleteOnboarding,
     TenantLogin,
@@ -84,6 +88,8 @@ from app.modules.identity.application.unit_types import (
     UpdateUnitType,
 )
 from app.modules.identity.interface.schemas import (
+    AcceptInviteRequest,
+    AcceptInviteResponse,
     CreateOrganisationUnitRequest,
     CreateUnitTypeRequest,
     DeleteIdPResponse,
@@ -111,6 +117,8 @@ from app.modules.identity.interface.schemas import (
     TenantUserProfileResponse,
     UnitTypeResponse,
     UpdateUnitTypeRequest,
+    ValidateInviteRequest,
+    ValidateInviteResponse,
 )
 from app.routers.security import (
     AuthenticatedUser,
@@ -254,6 +262,7 @@ async def logout(
 ) -> TenantLogoutResponse:
     logout_req = TenantLogoutRequest(family_id=payload.family_id)
     await use_case.execute(logout_req)
+    await set_tenant_search_path(ctx.session, ctx.schema_name, is_local=True)
     await record_audit_event(
         ctx.session,
         request=http_request,
@@ -1219,6 +1228,199 @@ async def complete_onboarding(
         permissions=list(login_result.user.permissions),
         user=_build_user_profile_response(login_result.user),
         onboarding_required=False,
+    )
+
+
+@auth_sso_router.post(
+    "/validate-invite",
+    response_model=ValidateInviteResponse,
+    summary="Validate Tenant Admin Invitation Token",
+    description=(
+        "Checks whether an invitation token is valid, unused, unrevoked, and unexpired. "
+        "Uses a POST body so tokens are never recorded in URL access logs."
+    ),
+    responses={
+        200: {"description": "Invitation token is valid."},
+        400: {
+            "description": "Invitation token is invalid, expired, revoked, or already used."
+        },
+        404: {"description": "Tenant not found."},
+    },
+)
+async def validate_invite(
+    payload: ValidateInviteRequest,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> ValidateInviteResponse:
+    token_hash = hashlib.sha256(payload.token.encode()).hexdigest()
+    row = (
+        await ctx.session.execute(
+            text(
+                """
+                SELECT ui.expires_at, u.email::text AS email, u.name
+                FROM user_invitations ui
+                JOIN users u ON u.id = ui.user_id
+                WHERE ui.token_hash = :token_hash
+                  AND ui.used_at IS NULL
+                  AND ui.revoked_at IS NULL
+                  AND ui.expires_at > now()
+                LIMIT 1
+                """
+            ),
+            {"token_hash": token_hash},
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invitation token is invalid, expired, revoked, or already used.",
+        )
+    return ValidateInviteResponse(
+        valid=True,
+        email=str(row.email),
+        full_name=str(row.name),
+        expires_at=row.expires_at,
+    )
+
+
+@auth_sso_router.post(
+    "/accept-invite",
+    response_model=AcceptInviteResponse,
+    summary="Accept Invitation & Set Initial Password",
+    description=(
+        "Validates the single-use invitation token, sets the admin's password "
+        "(min 12 chars), activates the account, and marks the token as used in one transaction."
+    ),
+    responses={
+        200: {"description": "Account activated successfully."},
+        400: {
+            "description": "Invitation token is invalid, expired, revoked, or already used."
+        },
+        404: {"description": "Tenant not found."},
+        422: {"description": "Password validation failed."},
+    },
+)
+async def accept_invite(
+    payload: AcceptInviteRequest,
+    http_request: Request,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> AcceptInviteResponse:
+    token_hash = hashlib.sha256(payload.token.encode()).hexdigest()
+    row = (
+        await ctx.session.execute(
+            text(
+                """
+                SELECT ui.id AS invite_id, ui.user_id, u.email::text AS email,
+                       u.organisation_unit_id
+                FROM user_invitations ui
+                JOIN users u ON u.id = ui.user_id
+                WHERE ui.token_hash = :token_hash
+                  AND ui.used_at IS NULL
+                  AND ui.revoked_at IS NULL
+                  AND ui.expires_at > now()
+                LIMIT 1
+                """
+            ),
+            {"token_hash": token_hash},
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invitation token is invalid, expired, revoked, or already used.",
+        )
+
+    user_id = row.user_id if isinstance(row.user_id, UUID) else UUID(str(row.user_id))
+    invite_id = (
+        row.invite_id if isinstance(row.invite_id, UUID) else UUID(str(row.invite_id))
+    )
+    user_email = str(row.email)
+    org_unit_id = (
+        row.organisation_unit_id
+        if isinstance(row.organisation_unit_id, UUID)
+        else UUID(str(row.organisation_unit_id))
+        if row.organisation_unit_id is not None
+        else None
+    )
+
+    await ctx.session.execute(
+        text(
+            """
+            INSERT INTO identity_providers (
+                id, name, type, auto_login_enabled, is_active
+            )
+            VALUES (
+                :id, 'Local Authentication', 'standalone', false, true
+            )
+            ON CONFLICT (name) DO NOTHING
+            """
+        ),
+        {"id": uuid4()},
+    )
+    idp_id = (
+        await ctx.session.execute(
+            text(
+                "SELECT id FROM identity_providers WHERE name = 'Local Authentication'"
+            )
+        )
+    ).scalar_one()
+
+    await ctx.session.execute(
+        text(
+            """
+            INSERT INTO user_identities (
+                id, user_id, identity_provider_id, provider_user_id, password_hash
+            )
+            VALUES (
+                :id, :user_id, :idp_id, :provider_user_id, :password_hash
+            )
+            ON CONFLICT (identity_provider_id, provider_user_id) DO UPDATE SET
+                password_hash = EXCLUDED.password_hash
+            """
+        ),
+        {
+            "id": uuid4(),
+            "user_id": user_id,
+            "idp_id": idp_id,
+            "provider_user_id": user_email,
+            "password_hash": hash_password(payload.password),
+        },
+    )
+    await ctx.session.execute(
+        text(
+            """
+            UPDATE users
+            SET status = 'active', updated_at = now()
+            WHERE id = :user_id
+            """
+        ),
+        {"user_id": user_id},
+    )
+    await ctx.session.execute(
+        text(
+            """
+            UPDATE user_invitations
+            SET used_at = now()
+            WHERE id = :invite_id
+            """
+        ),
+        {"invite_id": invite_id},
+    )
+    await record_audit_event(
+        ctx.session,
+        request=http_request,
+        actor_email=user_email,
+        action="user.invite_accepted",
+        resource_type="user",
+        resource_id=user_id,
+        organisation_unit_id=org_unit_id,
+        status="success",
+        commit=False,
+    )
+    await ctx.session.commit()
+    return AcceptInviteResponse(
+        activated=True,
+        email=user_email,
+        message="Account activated successfully.",
     )
 
 

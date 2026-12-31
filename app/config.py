@@ -33,6 +33,13 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_TTL_SECONDS: int = 15 * 60
     REFRESH_TOKEN_TTL_SECONDS: int = 30 * 24 * 60 * 60
 
+    # Email & Invitations (reuses FRONTEND_URL above)
+    EMAIL_PROVIDER: str = "console"  # "console" | "brevo" | "resend"
+    EMAIL_API_KEY: SecretStr | None = None
+    EMAIL_FROM: str = "noreply@localhost"
+    EMAIL_FROM_NAME: str = "Knowledge Base"
+    INVITE_TOKEN_TTL_HOURS: int = 48
+
     # Assets & Static File Storage (served by Nginx)
     ASSETS_STORAGE_DIR: str = "/var/www/skyknow/assets"
     ASSETS_PUBLIC_URL_PREFIX: str = "/assets"

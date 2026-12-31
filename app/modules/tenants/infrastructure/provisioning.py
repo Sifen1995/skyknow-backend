@@ -149,16 +149,17 @@ class PostgresTenantSchemaProvisioner(TenantSchemaProvisioner):
             org_unit_id = org_unit_result.scalar_one()
 
             # 6. Create Initial Admin User in users table
+            initial_status = "active" if temporary_password else "pending"
             admin_user_id = uuid.uuid4()
             await self._session.execute(
                 text("""
                     INSERT INTO users (id, organisation_unit_id, role_id, name, email, status) 
-                    VALUES (:id, :org_unit_id, :role_id, :name, :email, 'active')
+                    VALUES (:id, :org_unit_id, :role_id, :name, :email, CAST(:status AS user_status_enum))
                     ON CONFLICT (email) DO UPDATE SET
                         role_id = EXCLUDED.role_id,
                         organisation_unit_id = EXCLUDED.organisation_unit_id,
                         name = EXCLUDED.name,
-                        status = 'active',
+                        status = EXCLUDED.status,
                         updated_at = now()
                 """),
                 {
@@ -167,6 +168,7 @@ class PostgresTenantSchemaProvisioner(TenantSchemaProvisioner):
                     "role_id": role_id,
                     "name": admin_name,
                     "email": admin_email,
+                    "status": initial_status,
                 },
             )
             admin_user_result = await self._session.execute(
